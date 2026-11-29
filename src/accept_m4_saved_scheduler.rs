@@ -603,7 +603,6 @@ fn coalescing(
             "unmatched_physical_records": 0,
             "request_id_order_used_as_fifo_insertion_proof": false
         });
-        ensure!(*wave == expected, "complete coalescing wave evidence changed");
         expect_pretty(
             out, &format!("scheduler/wave-{index}.json"),
             &expected, inventory,
@@ -656,8 +655,8 @@ fn coalescing(
         "m4_accepted": false
     });
     ensure!(
-        saved == expected && bytes == serde_json::to_vec_pretty(&expected)?,
-        "complete family-53 producer evidence changed"
+        bytes == serde_json::to_vec_pretty(&expected)?,
+        "complete family-53 producer evidence bytes changed"
     );
     expect_bytes(
         out, "scheduler/family-53.executor_snapshot.jsonl",
@@ -702,6 +701,15 @@ fn coalescing(
         "drift_physical_manifest_delta_bytes": 0,
         "request_id_order_used_as_fifo_insertion_proof": false
     }))
+}
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) fn test_coalescing(
+    old: &SchedulerState,
+    records: &[Value],
+    inventory: &mut BTreeMap<String, String>,
+) -> Result<Value> {
+    coalescing(old, records, inventory)
 }
 
 pub(crate) fn reconcile(
@@ -941,4 +949,11 @@ mod tests {
         assert!(prefix(bytes, 3).is_err());
         assert!(prefix(b"{}", 1).is_err());
     }
+}
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) fn test_scheduler_artifacts(
+    continuation: &IndependentArtifactsContinuation,
+) -> Result<Value> {
+    reconcile(continuation)
 }

@@ -605,9 +605,20 @@ pub(crate) fn reconcile(
             },
             "execution": execution
         });
+        let expected_record = json!({
+            "acceptance_phase": policy::INDEPENDENT,
+            "case_id": case.id,
+            "status": "executed",
+            "pass": true,
+            "details": expected_details
+        });
         ensure!(
-            *details == expected_details,
-            "complete independent producer details changed"
+            core::saved_jsonl_record(
+                &ledger,
+                Some(policy::INDEPENDENT),
+                &case.id,
+            )? == serde_json::to_vec(&expected_record)?,
+            "complete independent producer record bytes changed"
         );
         outcomes.push((id, status, code));
         current_observation = after.clone();
@@ -935,4 +946,11 @@ mod tests {
             )
         });
     }
+}
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) fn test_independent_artifacts(
+    continuation: &crate::acceptance_scheduler::PoisonedLaunchArtifactsContinuation,
+) -> Result<Value> {
+    reconcile(continuation)
 }

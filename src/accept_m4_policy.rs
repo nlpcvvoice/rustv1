@@ -96,6 +96,42 @@ pub struct Loaded {
     executable_sha256: String,
 }
 
+#[cfg(any(test, feature = "scheduler-test-seam"))]
+impl Loaded {
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_parts_for_test(
+        bytes: Vec<u8>,
+        policy: Value,
+        policy_sha256: String,
+        policy_path: PathBuf,
+        paths: BTreeMap<String, PathBuf>,
+        artifacts: BTreeMap<String, Artifact>,
+        bundle: Bundle,
+        mappings: Vec<Mapping>,
+        prepass_records: Vec<Value>,
+        required: Required,
+        companion_hashes: BTreeMap<PathBuf, String>,
+        input_path: PathBuf,
+        executable_sha256: String,
+    ) -> Self {
+        Self {
+            bytes,
+            policy,
+            policy_sha256,
+            policy_path,
+            paths,
+            artifacts,
+            bundle,
+            mappings,
+            prepass_records,
+            required,
+            companion_hashes,
+            input_path,
+            executable_sha256,
+        }
+    }
+}
+
 fn closed(v: &Value, names: &[&str]) -> Result<()> {
     let o = v.as_object().context("expected object")?;
     ensure!(
@@ -1298,6 +1334,11 @@ pub struct Required {
 }
 
 impl Required {
+    #[cfg(any(test, feature = "scheduler-test-seam"))]
+    pub fn build_for_test(b: &Bundle, mappings: &[Mapping], pad_available: bool) -> Result<Self> {
+        Self::build(b, mappings, pad_available)
+    }
+
     fn build(b: &Bundle, mappings: &[Mapping], pad_available: bool) -> Result<Self> {
         let strings = |s: &[&str]| s.iter().map(|s| (*s).to_owned()).collect();
         let required = Self {

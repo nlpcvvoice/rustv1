@@ -106,13 +106,14 @@ fn required_ids<'a>(loaded: &'a Loaded, phase: &str) -> Result<&'a Vec<String>> 
 /// This does not replace source_records_sha256 with the digest of a
 /// reserialized producer array.
 fn imported(
-    global: &[Value],
+    global_bytes: &[u8],
     phase: &str,
     required: &[String],
     source_bytes: &[u8],
 ) -> Result<Vec<Value>> {
+    let global = core::jsonl(global_bytes)?;
     let source = core::jsonl(source_bytes)?;
-    let rows = phase_rows(global, phase);
+    let rows = phase_rows(&global, phase);
     ensure!(
         source.len() == required.len() && rows.len() == required.len(),
         "imported phase coverage"
@@ -132,7 +133,6 @@ fn imported(
                 && row["status"] == "executed"
                 && row["pass"] == true
                 && row["details"]["source_records_sha256"] == digest
-                && row["details"]["producer_record"] == *producer
                 && producer["case_id"] == case.as_str()
                 && producer["status"] == "executed"
                 && producer["pass"] == true
@@ -140,6 +140,26 @@ fn imported(
                 && producer.get("acceptance_phase")
                     .is_none_or(|value| value == phase),
             "imported phase identity/status/source binding"
+        );
+
+        // Ledger::import intentionally embeds the once-decoded source record.
+        // Reproduce that producer operation, then compare original ledger
+        // bytes. Do not compare the twice-decoded embedded metrics with the
+        // once-decoded source metrics.
+        let expected = json!({
+            "acceptance_phase": phase,
+            "case_id": case,
+            "status": "executed",
+            "pass": true,
+            "details": {
+                "source_records_sha256": digest,
+                "producer_record": producer
+            }
+        });
+        ensure!(
+            core::saved_jsonl_record(global_bytes, Some(phase), case)?
+                == serde_json::to_vec(&expected)?,
+            "imported phase wrapper bytes changed"
         );
     }
     Ok(source)
@@ -208,15 +228,16 @@ fn http_rows(
     output: &[Vec<f32>],
     bundle: &Bundle,
     forward: u64,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, Vec<Value>)> {
     let rows = array(execution, "rows")?;
     ensure!(
         rows.len() == indices.len() && output.len() == indices.len(),
         "saved HTTP numerical row coverage"
     );
     let mut hashes = Vec::new();
-    for (position, ((row, fixture_index), actual)) in
-        rows.iter().zip(indices).zip(output).enumerate()
+    let mut expected_rows = Vec::new();
+    for (position, (fixture_index, actual)) in
+        indices.iter().zip(output).enumerate()
     {
         let fixture = &bundle.fixtures[*fixture_index];
         let digest = sha(&row_bytes(actual));
@@ -244,15 +265,16 @@ fn http_rows(
             "candidate_comparison": compare(actual, candidate)?,
             "candidate_selection": selection
         });
-        ensure!(*row == expected, "saved HTTP numerical row changed");
+        expected_rows.push(expected);
         hashes.push(digest);
     }
-    Ok(hashes)
+    Ok((hashes, expected_rows))
 }
 
 fn http_artifacts(
     state: &FinalDrainState,
     source: &[Value],
+    source_bytes: &[u8],
     inventory: &mut BTreeMap<String, String>,
 ) -> Result<Value> {
     let old = &state.recovery.ready.poison_exit.old;
@@ -517,7 +539,18 @@ fn http_artifacts(
                     && execution["association_source"] == "executor_rows",
                 "saved HTTP execution summary/physical association"
             );
-            let hashes = http_rows(execution, &indices, &output, &loaded.bundle, next)?;
+            let (hashes, expected_rows) =
+                http_rows(execution, &indices, &output, &loaded.bundle, next)?;
+            let original_record =
+                core::saved_jsonl_record(source_bytes, None, case)?;
+            let original_rows = core::saved_json_object_member(
+                original_record,
+                &["details", "execution", "rows"],
+            )?;
+            ensure!(
+                original_rows == serde_json::to_vec(&expected_rows)?,
+                "saved HTTP numerical row bytes changed"
+            );
             let repeated = if let Some(previous) = layouts.get(&indices) {
                 ensure!(*previous == hashes, "HTTP identical-layout repeat changed");
                 true
@@ -595,6 +628,16 @@ fn http_artifacts(
     }))
 }
 
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) fn test_http_artifacts(
+    state: &FinalDrainState,
+    source: &[Value],
+    source_bytes: &[u8],
+    inventory: &mut BTreeMap<String, String>,
+) -> Result<Value> {
+    http_artifacts(state, source, source_bytes, inventory)
+}
+
 pub(super) fn reconcile(
     continuation: &LocalArtifactsContinuation,
 ) -> Result<Value> {
@@ -657,7 +700,7 @@ pub(super) fn reconcile(
         "numerical producer record commitment changed"
     );
     let prepass = imported(
-        &global,
+        &ledger,
         policy::PREPASS,
         required_ids(loaded, policy::PREPASS)?,
         &numerical_records,
@@ -698,12 +741,13 @@ pub(super) fn reconcile(
         "http",
     )?;
     let http_source = imported(
-        &global,
+        &ledger,
         policy::HTTP,
         required_ids(loaded, policy::HTTP)?,
         &http_bytes,
     )?;
-    let http_summary = http_artifacts(state, &http_source, &mut inventory)?;
+    let http_summary =
+        http_artifacts(state, &http_source, &http_bytes, &mut inventory)?;
 
     for (relative, digest) in &inventory {
         let path = out.join(relative);
@@ -761,6 +805,10 @@ mod tests {
         bytes
     }
 
+    fn ledger_bytes(records: &[Value]) -> Vec<u8> {
+        records.iter().flat_map(source_bytes).collect()
+    }
+
     #[test]
     fn imports_reject_rebased_source_and_changed_embedded_record() {
         // Disposable format fixtures, not acceptance execution evidence.
@@ -782,23 +830,23 @@ mod tests {
             }
         })];
         let required = vec!["case".to_owned()];
-        assert!(imported(&global, "phase", &required, &bytes).is_ok());
+        assert!(imported(&ledger_bytes(&global), "phase", &required, &bytes).is_ok());
 
         let mut changed = producer.clone();
         changed["details"]["historical"] = json!("rewritten");
         let changed_bytes = source_bytes(&changed);
-        assert!(imported(&global, "phase", &required, &changed_bytes).is_err());
+        assert!(imported(&ledger_bytes(&global), "phase", &required, &changed_bytes).is_err());
 
         let mut rebased = global.clone();
         rebased[0]["details"]["source_records_sha256"] = json!(sha(&changed_bytes));
-        assert!(imported(&rebased, "phase", &required, &changed_bytes).is_err());
+        assert!(imported(&ledger_bytes(&rebased), "phase", &required, &changed_bytes).is_err());
 
         let mut embedded = global.clone();
         embedded[0]["details"]["producer_record"] = changed;
-        assert!(imported(&embedded, "phase", &required, &bytes).is_err());
+        assert!(imported(&ledger_bytes(&embedded), "phase", &required, &bytes).is_err());
 
         let duplicate = vec![global[0].clone(), global[0].clone()];
-        assert!(imported(&duplicate, "phase", &required, &bytes).is_err());
+        assert!(imported(&ledger_bytes(&duplicate), "phase", &required, &bytes).is_err());
     }
 
     #[test]
@@ -831,4 +879,9 @@ mod tests {
         reversed["end_byte"] = json!(start - 1);
         assert!(interval(bytes, &reversed, start).is_err());
     }
+}
+
+#[cfg(test)]
+mod persistence_tests {
+    include!("accept_m4_saved_imports_persistence_tests.rs");
 }

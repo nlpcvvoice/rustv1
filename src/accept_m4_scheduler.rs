@@ -462,23 +462,24 @@ struct RequestPlan {
     bytes: Vec<u8>,
 }
 
-struct CompletedRequest {
-    case: String,
-    fixtures: Vec<usize>,
-    output: Vec<Vec<f32>>,
+#[derive(Clone)]
+pub(crate) struct CompletedRequest {
+    pub(crate) case: String,
+    pub(crate) fixtures: Vec<usize>,
+    pub(crate) output: Vec<Vec<f32>>,
 }
 
-struct Reconciled {
-    next_forward: u64,
-    forwards: Vec<Value>,
-    witnesses: Vec<Value>,
+pub(crate) struct Reconciled {
+    pub(crate) next_forward: u64,
+    pub(crate) forwards: Vec<Value>,
+    pub(crate) witnesses: Vec<Value>,
 }
 
 /// Reconcile an entire wave, not just the forward selected as its witness.
 ///
 /// Request IDs are not sorted to infer FIFO insertion order: HTTP allocation
 /// precedes tokenization and is not a queue-insertion sequence number.
-fn reconcile_wave(
+pub(crate) fn reconcile_wave(
     suffix: &[u8],
     first_forward: u64,
     requests: &BTreeMap<u64, CompletedRequest>,
@@ -2395,3 +2396,18 @@ pub fn run_cpu_harness(
 ) -> Result<Value> {
     physical_b::cpu::run(model, input, input_sha256, policy_path, out)
 }
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) use lifecycle_prefix::restart_prefix::reattestation::exact_recovery::final_drain::saved_lineage::saved_http::test_recovery_http_artifacts;
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) use saved_initial::saved_independent::test_independent_artifacts;
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) use saved_initial::saved_scheduler::test_scheduler_artifacts;
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+#[path = "accept_m4_integration_fixture.rs"]
+pub mod accept_m4_integration_fixture;
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+#[path = "accept_m4_integration_tests.rs"]
+mod accept_m4_integration_tests;

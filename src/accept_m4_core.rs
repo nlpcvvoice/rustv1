@@ -87,6 +87,142 @@ pub fn jsonl(bytes: &[u8]) -> Result<Vec<Value>> {
         .collect()
 }
 
+/// Return one original JSONL record, excluding its terminating LF.
+///
+/// Selection uses only case/phase identity. The returned bytes are never
+/// reconstructed from the parsed Value.
+#[cfg(feature = "scheduler-test-seam")]
+pub(crate) fn saved_jsonl_record<'a>(
+    bytes: &'a [u8],
+    phase: Option<&str>,
+    case: &str,
+) -> Result<&'a [u8]> {
+    let records = jsonl(bytes)?;
+    let mut found = None;
+    for (record, line) in records
+        .iter()
+        .zip(bytes[..bytes.len() - 1].split(|byte| *byte == b'\n'))
+    {
+        if record["case_id"] == case
+            && phase.is_none_or(|phase| record["acceptance_phase"] == phase)
+        {
+            ensure!(found.is_none(), "duplicate saved JSONL case");
+            found = Some(line);
+        }
+    }
+    found.context("missing saved JSONL case")
+}
+
+/// Extract an original byte slice through object members only.
+///
+/// Syntax is validated first. The scanner locates lexical boundaries; it
+/// does not convert numerical tokens or serialize parsed numerical values.
+/// Duplicate members in traversed objects are rejected.
+#[cfg(feature = "scheduler-test-seam")]
+pub(crate) fn saved_json_object_member<'a>(bytes: &'a [u8], path: &[&str]) -> Result<&'a [u8]> {
+    fn whitespace(bytes: &[u8], mut at: usize) -> usize {
+        while bytes
+            .get(at)
+            .is_some_and(|byte| matches!(*byte, b' ' | b'\t' | b'\r' | b'\n'))
+        {
+            at += 1;
+        }
+        at
+    }
+
+    // Input has already passed serde_json syntax validation.
+    fn end_of_value(bytes: &[u8], start: usize) -> Result<usize> {
+        ensure!(start < bytes.len(), "missing saved JSON value");
+        let mut depth = 0usize;
+        let mut quoted = false;
+        let mut escaped = false;
+
+        for (at, byte) in bytes.iter().copied().enumerate().skip(start) {
+            if quoted {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if byte == b'"' {
+                    quoted = false;
+                    if depth == 0 {
+                        return Ok(at + 1);
+                    }
+                }
+                continue;
+            }
+
+            match byte {
+                b'"' => quoted = true,
+                b'{' | b'[' => {
+                    depth = depth.checked_add(1).context("JSON depth overflow")?;
+                }
+                b'}' | b']' => {
+                    if depth == 0 {
+                        return Ok(at);
+                    }
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(at + 1);
+                    }
+                }
+                b',' | b' ' | b'\t' | b'\r' | b'\n' if depth == 0 => {
+                    return Ok(at);
+                }
+                _ => {}
+            }
+        }
+        ensure!(!quoted && depth == 0, "incomplete saved JSON value");
+        Ok(bytes.len())
+    }
+
+    let _: Value = serde_json::from_slice(bytes)?;
+    let mut current = bytes;
+
+    for wanted in path {
+        let mut at = whitespace(current, 0);
+        ensure!(current.get(at) == Some(&b'{'), "expected saved JSON object");
+        at += 1;
+
+        let mut found = None;
+        let mut keys = std::collections::BTreeSet::new();
+        loop {
+            at = whitespace(current, at);
+            if current.get(at) == Some(&b'}') {
+                break;
+            }
+
+            ensure!(current.get(at) == Some(&b'"'), "expected saved JSON key");
+            let key_end = end_of_value(current, at)?;
+            let key: String = serde_json::from_slice(&current[at..key_end])?;
+            ensure!(keys.insert(key.clone()), "duplicate saved JSON member");
+
+            at = whitespace(current, key_end);
+            ensure!(current.get(at) == Some(&b':'), "missing saved JSON colon");
+            at = whitespace(current, at + 1);
+            let value_end = end_of_value(current, at)?;
+            ensure!(value_end > at, "empty saved JSON value");
+
+            if key == *wanted {
+                found = Some(&current[at..value_end]);
+            }
+
+            at = whitespace(current, value_end);
+            match current.get(at) {
+                Some(b',') => at += 1,
+                Some(b'}') => break,
+                _ => anyhow::bail!("invalid saved JSON member boundary"),
+            }
+        }
+        current = found.context("missing saved JSON member")?;
+    }
+    Ok(current)
+}
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+#[path = "accept_m4_saved_accessors_tests.rs"]
+mod saved_accessors_tests;
+
 pub(crate) fn random_label() -> Result<String> {
     let mut bytes = [0u8; 32];
     SystemRandom::new()
@@ -523,6 +659,21 @@ impl Control {
                 "observation_ms",
             )?),
         })
+    }
+
+    #[cfg(any(test, feature = "scheduler-test-seam"))]
+    pub fn from_parts_for_test(
+        address: SocketAddr,
+        secret: String,
+        budget: Duration,
+        observation_budget: Duration,
+    ) -> Self {
+        Self {
+            address,
+            secret,
+            budget,
+            observation_budget,
+        }
     }
 
     pub async fn call(&self, command: &str, challenge: Option<&str>) -> Result<Value> {
