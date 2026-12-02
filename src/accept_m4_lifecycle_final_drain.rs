@@ -3,7 +3,6 @@ use super::*;
 const CASE: &str = "final-authenticated-drain-and-exit";
 const FOLLOWING: &str = "final-artifact-and-manifest-reconciliation";
 
-
 #[cfg(test)]
 impl FinalDrainState {
     /// Offline snapshot; both historical launch cursors remain unchanged.

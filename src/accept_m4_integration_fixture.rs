@@ -14,16 +14,13 @@ use crate::{
     acceptance_core as core,
     acceptance_policy::Loaded,
     acceptance_scheduler as scheduler,
-        contract::{self, ids_sha, row_bytes, sha, write_new, Bundle, ROW_BYTES, WIDTH},
+    contract::{self, ids_sha, row_bytes, sha, write_new, Bundle, ROW_BYTES, WIDTH},
 };
 use anyhow::{ensure, Context, Result};
-use rustv1::{
-    http_serve::StartupCheck,
-    model::BATCHED_EXECUTION_POLICY,
-};
+use rustv1::{http_serve::StartupCheck, model::BATCHED_EXECUTION_POLICY};
 use serde_json::{json, Value};
 use std::{
-        collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -83,8 +80,7 @@ impl NumericalWitness {
                 ensure!(computed_metric.is_finite(), "nonfinite witness metric");
 
                 let serialized_metric = serde_json::to_vec(&computed_metric)?;
-                let reparsed_metric: f64 =
-                    serde_json::from_slice(&serialized_metric)?;
+                let reparsed_metric: f64 = serde_json::from_slice(&serialized_metric)?;
 
                 if computed_metric.to_bits() != reparsed_metric.to_bits() {
                     return Ok(Self {
@@ -109,8 +105,7 @@ impl NumericalWitness {
     pub fn verify(&self) -> Result<()> {
         let recomputed = contract::compare(&self.actual, &self.expected)?;
         ensure!(
-            serde_json::to_vec(&recomputed)?
-                == serde_json::to_vec(&self.comparison)?,
+            serde_json::to_vec(&recomputed)? == serde_json::to_vec(&self.comparison)?,
             "witness comparison differs from direct recomputation"
         );
 
@@ -230,17 +225,18 @@ fn fixture_orchestration(
     send_key: &[u8; 32],
     receive_key: &[u8; 32],
 ) -> Result<(core::Orchestration, OfflineOrchestrationPeer)> {
-    ensure!(send_key != receive_key, "fixture directional keys must differ");
+    ensure!(
+        send_key != receive_key,
+        "fixture directional keys must differ"
+    );
     core::jsonl(transcript_bytes)?;
 
     let (client, peer) = runtime.block_on(async {
         timeout(FIXTURE_IO_BUDGET, async {
             let listener = TcpListener::bind("127.0.0.1:0").await?;
             let address = listener.local_addr()?;
-            let (client, (peer, _)) = tokio::try_join!(
-                TcpStream::connect(address),
-                listener.accept()
-            )?;
+            let (client, (peer, _)) =
+                tokio::try_join!(TcpStream::connect(address), listener.accept())?;
             Ok::<_, anyhow::Error>((client, peer))
         })
         .await
@@ -287,7 +283,10 @@ struct FixtureTranscript {
 
 impl FixtureTranscript {
     fn new(send_key: [u8; 32], receive_key: [u8; 32]) -> Result<Self> {
-        ensure!(send_key != receive_key, "identical directional fixture keys");
+        ensure!(
+            send_key != receive_key,
+            "identical directional fixture keys"
+        );
         Ok(Self {
             send_key,
             receive_key,
@@ -298,21 +297,18 @@ impl FixtureTranscript {
     }
 
     fn push(&mut self, outgoing: bool, kind: &str, fields: Value) -> Result<Value> {
-        ensure!(fields.is_object(), "fixture envelope fields must be an object");
+        ensure!(
+            fields.is_object(),
+            "fixture envelope fields must be an object"
+        );
         let (sequence, key_bytes, direction) = if outgoing {
-            (
-                self.sent,
-                &self.send_key,
-                "driver_to_orchestrator",
-            )
+            (self.sent, &self.send_key, "driver_to_orchestrator")
         } else {
-            (
-                self.received,
-                &self.receive_key,
-                "orchestrator_to_driver",
-            )
+            (self.received, &self.receive_key, "orchestrator_to_driver")
         };
-        let next = sequence.checked_add(1).context("fixture sequence overflow")?;
+        let next = sequence
+            .checked_add(1)
+            .context("fixture sequence overflow")?;
 
         let mut envelope = json!({
             "kind": kind,
@@ -320,10 +316,7 @@ impl FixtureTranscript {
             "fields": fields
         });
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key_bytes);
-        let tag = ring::hmac::sign(
-            &key,
-            core::canonical_json(&envelope)?.as_bytes(),
-        );
+        let tag = ring::hmac::sign(&key, core::canonical_json(&envelope)?.as_bytes());
         envelope["mac"] = json!(tag
             .as_ref()
             .iter()
@@ -378,8 +371,7 @@ fn fixture_startup_manifest(
         FIXTURE_JSON_LIMIT,
     )?)?;
     ensure!(
-        !check.tokens.is_empty()
-            && check.tokens.len() == check.embeddings.len(),
+        !check.tokens.is_empty() && check.tokens.len() == check.embeddings.len(),
         "fixture startup requires matching nonempty token/output rows"
     );
 
@@ -400,9 +392,7 @@ fn fixture_startup_manifest(
     }
 
     let mut records = vec![start];
-    for (position, (tokens, output)) in
-        check.tokens.iter().zip(&check.embeddings).enumerate()
-    {
+    for (position, (tokens, output)) in check.tokens.iter().zip(&check.embeddings).enumerate() {
         ensure!(!tokens.is_empty(), "empty startup token row");
         contract::norm(output)?;
 
@@ -426,12 +416,7 @@ fn fixture_startup_manifest(
     }
 
     let bytes = fixture_jsonl(&records)?;
-    let startup = core::check_startup(
-        &bytes,
-        loaded,
-        attestation_sha256,
-        batched,
-    )?;
+    let startup = core::check_startup(&bytes, loaded, attestation_sha256, batched)?;
     Ok((bytes, startup))
 }
 
@@ -467,7 +452,9 @@ fn fixture_wave_pair(
         {
             let fixture = bundle.fixtures.get(index).context("fixture index")?;
             width = width.max(fixture.ids.len());
-            valid = valid.checked_add(fixture.ids.len()).context("token overflow")?;
+            valid = valid
+                .checked_add(fixture.ids.len())
+                .context("token overflow")?;
             let row = json!({
                 "physical_row": starts.len(),
                 "request_id": id,
@@ -489,7 +476,9 @@ fn fixture_wave_pair(
         "fixture physical shape exceeds envelope"
     );
     let projection = b.checked_mul(width).context("projection overflow")?;
-    let attention = projection.checked_mul(width).context("attention overflow")?;
+    let attention = projection
+        .checked_mul(width)
+        .context("attention overflow")?;
     let begin = json!({
         "kind": "physical_forward_begin",
         "forward_id": forward_id,
@@ -531,12 +520,10 @@ pub fn reconcile_complete_saved_chain(
     let initial = scheduler::reconcile_initial_launch_artifacts(imported)?;
     let lineage = scheduler::reconcile_recovery_launch_lineage(initial)?;
     let recovery_http = scheduler::reconcile_recovery_http_artifacts(lineage)?;
-    let owners =
-        scheduler::reconcile_destructive_children_and_owners(recovery_http)?;
+    let owners = scheduler::reconcile_destructive_children_and_owners(recovery_http)?;
     let poison = scheduler::reconcile_poisoned_launch_artifacts(owners)?;
     let independent = scheduler::reconcile_independent_artifacts(poison)?;
-    let scheduler_artifacts =
-        scheduler::reconcile_scheduler_artifacts(independent)?;
+    let scheduler_artifacts = scheduler::reconcile_scheduler_artifacts(independent)?;
     scheduler::reconcile_output_coverage(scheduler_artifacts)
 }
 
@@ -567,10 +554,7 @@ impl FixtureImportSource {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        Self::from_bytes(contract::bounded(
-            path,
-            256 * 1024 * 1024,
-        )?)
+        Self::from_bytes(contract::bounded(path, 256 * 1024 * 1024)?)
     }
 
     /// Save the ORIGINAL producer bytes, not a serialization of `records`.
@@ -583,17 +567,8 @@ impl FixtureImportSource {
         Ok(())
     }
 
-    fn import(
-        &self,
-        ledger: &mut crate::acceptance_policy::Ledger,
-        phase: &str,
-    ) -> Result<()> {
-        ledger.import(
-            phase,
-            &self.records,
-            &sha(&self.bytes),
-            false,
-        )
+    fn import(&self, ledger: &mut crate::acceptance_policy::Ledger, phase: &str) -> Result<()> {
+        ledger.import(phase, &self.records, &sha(&self.bytes), false)
     }
 
     /// Check the production import's saved wrapper bytes.
@@ -602,10 +577,7 @@ impl FixtureImportSource {
     /// the wrapper again and comparing embedded floating-point Values would
     /// incorrectly add another numerical parsing boundary.
     fn verify_saved_import(&self, out: &Path, phase: &str) -> Result<()> {
-        let ledger_bytes = contract::bounded(
-            &out.join("accept_records.jsonl"),
-            256 * 1024 * 1024,
-        )?;
+        let ledger_bytes = contract::bounded(&out.join("accept_records.jsonl"), 256 * 1024 * 1024)?;
         let digest = sha(&self.bytes);
         for producer in &self.records {
             let case = producer["case_id"]
@@ -622,11 +594,8 @@ impl FixtureImportSource {
                 }
             });
             ensure!(
-                core::saved_jsonl_record(
-                    &ledger_bytes,
-                    Some(phase),
-                    case,
-                )? == serde_json::to_vec(&expected)?,
+                core::saved_jsonl_record(&ledger_bytes, Some(phase), case,)?
+                    == serde_json::to_vec(&expected)?,
                 "fixture import wrapper bytes differ: {phase}/{case}"
             );
         }
@@ -640,10 +609,7 @@ impl FixtureImportSource {
 /// substitute a miniature Required plan, claim to run policy::load, or call
 /// Ledger::finish. The Loaded constructor must independently supply coherent
 /// policy, bundle, executable, artifact and companion bindings.
-fn fixture_begin_ledger(
-    out: &Path,
-    loaded: &Loaded,
-) -> Result<crate::acceptance_policy::Ledger> {
+fn fixture_begin_ledger(out: &Path, loaded: &Loaded) -> Result<crate::acceptance_policy::Ledger> {
     use crate::acceptance_policy as policy;
 
     loaded.recheck()?;
@@ -657,12 +623,13 @@ fn fixture_begin_ledger(
         "fixture Required differs from the production complete plan"
     );
 
-    let evidence_path = loaded.paths
+    let evidence_path = loaded
+        .paths
         .get("batch_in_process_evidence")
         .context("fixture numerical evidence path")?;
-    let evidence_bytes =
-        contract::bounded(evidence_path, FIXTURE_JSON_LIMIT)?;
-    let artifact = loaded.artifacts
+    let evidence_bytes = contract::bounded(evidence_path, FIXTURE_JSON_LIMIT)?;
+    let artifact = loaded
+        .artifacts
         .get("batch_in_process_evidence")
         .context("fixture numerical evidence artifact")?;
     ensure!(
@@ -747,7 +714,8 @@ fn fixture_values<'a>(value: &'a Value, field: &str) -> Result<&'a Vec<Value>> {
 }
 
 fn fixture_before_first_assembly(events: &[Value]) -> Result<Value> {
-    let position = events.iter()
+    let position = events
+        .iter()
         .position(|event| event["kind"] == "assembly")
         .context("fixture held interval lacks subsequent assembly")?;
     Ok(json!(&events[..position]))
@@ -797,24 +765,23 @@ fn fixture_save_local_probe(
         );
         "physical-b"
     } else {
-        probe["probe"].as_str().context("fixture local probe name")?
+        probe["probe"]
+            .as_str()
+            .context("fixture local probe name")?
     };
     ensure!(
         (physical_b && name == "physical-b")
-            || (capacity && matches!(
-                name,
-                "padded-below" | "padded-at"
-                    | "attention-below" | "attention-at" | "fifo"
-            ))
-            || (family55 && matches!(
-                name,
-                "saturation" | "queued-expiry"
-                    | "wait-dominated" | "deadline-dominated"
-            ))
-            || (family5657 && matches!(
-                name,
-                "invalid-last" | "pad" | "oov" | "quiesce"
-            )),
+            || (capacity
+                && matches!(
+                    name,
+                    "padded-below" | "padded-at" | "attention-below" | "attention-at" | "fifo"
+                ))
+            || (family55
+                && matches!(
+                    name,
+                    "saturation" | "queued-expiry" | "wait-dominated" | "deadline-dominated"
+                ))
+            || (family5657 && matches!(name, "invalid-last" | "pad" | "oov" | "quiesce")),
         "fixture local probe name/schema mismatch"
     );
 
@@ -833,8 +800,7 @@ fn fixture_save_local_probe(
         "fixture backend commitment differs from supplied records"
     );
 
-    let mut responses: Vec<&Value> =
-        fixture_values(probe, "responses")?.iter().collect();
+    let mut responses: Vec<&Value> = fixture_values(probe, "responses")?.iter().collect();
     if family5657 {
         responses.extend(fixture_values(probe, "rejections")?.iter());
     }
@@ -877,8 +843,7 @@ fn fixture_save_local_probe(
 
     fixture_new_directory(root)?;
     write_new(&root.join("controlled_backend_manifest.jsonl"), &manifest)?;
-    let event_digest =
-        fixture_save_json(&root.join("scheduler_events.json"), &json!(events))?;
+    let event_digest = fixture_save_json(&root.join("scheduler_events.json"), &json!(events))?;
     if let Some(expected) = probe.get("scheduler_events_sha256") {
         ensure!(
             expected.as_str() == Some(event_digest.as_str()),
@@ -918,10 +883,7 @@ fn fixture_save_local_probe(
                 "wait-dominated" | "deadline-dominated" => {
                     fixture_save_json(
                         &root.join("below_bound_events.json"),
-                        &fixture_events_through(
-                            events,
-                            &probe["witness"]["below_bound_receive"],
-                        )?,
+                        &fixture_events_through(events, &probe["witness"]["below_bound_receive"])?,
                     )?;
                 }
                 _ => anyhow::bail!("unsupported fixture family-55 probe"),
@@ -944,10 +906,7 @@ fn fixture_save_local_probe(
                     );
                     json!([])
                 };
-                fixture_save_json(
-                    &root.join("rejection.json"),
-                    &probe["witness"]["rejection"],
-                )?;
+                fixture_save_json(&root.join("rejection.json"), &probe["witness"]["rejection"])?;
                 fixture_save_json(&root.join("rejection_events.json"), &held)?;
                 write_new(&root.join("manifest_after_rejection.jsonl"), &initial)?;
             }
@@ -990,8 +949,7 @@ fn fixture_save_local_parent(root: &Path, parent: &Value) -> Result<String> {
         );
         let bytes = contract::bounded(&path, FIXTURE_JSON_LIMIT)?;
         ensure!(
-            binding["sha256"] == sha(&bytes)
-                && bytes == serde_json::to_vec_pretty(probe)?,
+            binding["sha256"] == sha(&bytes) && bytes == serde_json::to_vec_pretty(probe)?,
             "fixture parent child bytes or commitment mismatch"
         );
     }
@@ -1044,7 +1002,8 @@ fn fixture_external_attestation(
 
     identity.validate()?;
     let digest = |role: &str| -> Result<&str> {
-        let artifact = loaded.artifacts
+        let artifact = loaded
+            .artifacts
             .get(role)
             .with_context(|| format!("missing fixture launch artifact: {role}"))?;
         ensure!(
@@ -1058,7 +1017,11 @@ fn fixture_external_attestation(
         contract::digest_valid(&loaded.policy_sha256),
         "invalid fixture policy digest"
     );
-    loaded.bundle.shapes.batching.validate_engine(&loaded.bundle.engine)?;
+    loaded
+        .bundle
+        .shapes
+        .batching
+        .validate_engine(&loaded.bundle.engine)?;
 
     Ok(json!({
         "schema": "rustv1.server_launch_attestation.v1",
@@ -1081,10 +1044,7 @@ fn fixture_external_attestation(
     }))
 }
 
-fn fixture_ready_observation(
-    identity: &FixtureLaunchIdentity,
-    startup: &Value,
-) -> Result<Value> {
+fn fixture_ready_observation(identity: &FixtureLaunchIdentity, startup: &Value) -> Result<Value> {
     let output_digest = startup["startup_output_sha256"]
         .as_str()
         .context("fixture startup output digest missing")?;
@@ -1169,16 +1129,15 @@ fn fixture_save_initial_launch(
     loaded.recheck()?;
     identity.validate()?;
     ensure!(
-        transcript.sent == 0
-            && transcript.received == 0
-            && transcript.bytes.is_empty(),
+        transcript.sent == 0 && transcript.received == 0 && transcript.bytes.is_empty(),
         "initial launch must start the fixture transcript"
     );
     ensure!(
-        ledger.pending().first() == Some(&json!({
-            "acceptance_phase": policy::LAUNCH,
-            "case_id": "authenticated-orchestration-ready"
-        })),
+        ledger.pending().first()
+            == Some(&json!({
+                "acceptance_phase": policy::LAUNCH,
+                "case_id": "authenticated-orchestration-ready"
+            })),
         "fixture initial launch called at wrong ledger position"
     );
 
@@ -1208,10 +1167,8 @@ fn fixture_save_initial_launch(
     }
 
     let saved_attestation = fixture_external_attestation(loaded, &identity)?;
-    let attestation_sha256 =
-        fixture_save_json(&attestation, &saved_attestation)?;
-    let (initial_manifest, startup) =
-        fixture_startup_manifest(loaded, &attestation_sha256, true)?;
+    let attestation_sha256 = fixture_save_json(&attestation, &saved_attestation)?;
+    let (initial_manifest, startup) = fixture_startup_manifest(loaded, &attestation_sha256, true)?;
     write_new(&manifest, &initial_manifest)?;
     ensure!(
         fs::read(&manifest)? == initial_manifest,
@@ -1219,12 +1176,8 @@ fn fixture_save_initial_launch(
     );
 
     let initial_observation = fixture_ready_observation(&identity, &startup)?;
-    let attested = fixture_attested_observation(
-        loaded,
-        base_url,
-        &saved_attestation,
-        &initial_observation,
-    )?;
+    let attested =
+        fixture_attested_observation(loaded, base_url, &saved_attestation, &initial_observation)?;
     let ready = transcript.push(
         false,
         "orch_ready",
@@ -1269,8 +1222,7 @@ fn fixture_save_initial_launch(
         "process_start_ticks": process.start_ticks,
         "boot_id": process.boot_id
     });
-    let binding_sha256 =
-        fixture_save_json(&out.join("initial_launch_binding.json"), &binding)?;
+    let binding_sha256 = fixture_save_json(&out.join("initial_launch_binding.json"), &binding)?;
     write_new(
         &out.join("initial_executor_manifest.jsonl"),
         &initial_manifest,
@@ -1348,7 +1300,9 @@ fn fixture_serving_interval(
     let mut hashes = Vec::new();
 
     for (position, (&index, row)) in indices.iter().zip(output).enumerate() {
-        let fixture = loaded.bundle.fixtures
+        let fixture = loaded
+            .bundle
+            .fixtures
             .get(index)
             .context("fixture serving index out of range")?;
         ensure!(
@@ -1392,13 +1346,8 @@ fn fixture_serving_interval(
     let bytes = fixture_jsonl(&records)?;
     // Validate the saved representation, rather than only the input Values.
     let decoded = core::jsonl(&bytes)?;
-    let rows = core::reconcile_saved_serving_pairs(
-        &decoded,
-        first_forward,
-        &tokens,
-        &hashes,
-        loaded,
-    )?;
+    let rows =
+        core::reconcile_saved_serving_pairs(&decoded, first_forward, &tokens, &hashes, loaded)?;
 
     Ok(FixtureServingInterval {
         bytes,
@@ -1423,16 +1372,21 @@ fn fixture_independent_numerical_rows(
     );
 
     let mut rows = interval.rows.clone();
-    for (position, ((row, &index), actual)) in
-        rows.iter_mut().zip(indices).zip(output).enumerate()
+    for (position, ((row, &index), actual)) in rows.iter_mut().zip(indices).zip(output).enumerate()
     {
-        let fixture = loaded.bundle.fixtures
+        let fixture = loaded
+            .bundle
+            .fixtures
             .get(index)
             .context("fixture independent index")?;
-        let singleton = loaded.bundle.singleton
+        let singleton = loaded
+            .bundle
+            .singleton
             .get(index)
             .context("fixture independent singleton")?;
-        let reference = loaded.bundle.reference
+        let reference = loaded
+            .bundle
+            .reference
             .get(index)
             .context("fixture independent reference")?;
 
@@ -1450,8 +1404,7 @@ fn fixture_independent_numerical_rows(
         row["fixture_id"] = json!(fixture.id);
         row["response_row"] = json!(position);
         row["singleton_exact_f32_bits"] = json!(true);
-        row["independent_reference_comparison"] =
-            contract::compare(actual, reference)?;
+        row["independent_reference_comparison"] = contract::compare(actual, reference)?;
     }
     Ok(rows)
 }
@@ -1497,13 +1450,16 @@ fn fixture_http_numerical_rows(
     let mut rows = Vec::with_capacity(indices.len());
 
     for (position, (&index, actual)) in indices.iter().zip(output).enumerate() {
-        let fixture = bundle.fixtures
+        let fixture = bundle
+            .fixtures
             .get(index)
             .context("fixture HTTP numerical fixture index")?;
-        let singleton = bundle.singleton
+        let singleton = bundle
+            .singleton
             .get(index)
             .context("fixture HTTP singleton index")?;
-        let reference = bundle.reference
+        let reference = bundle
+            .reference
             .get(index)
             .context("fixture HTTP reference index")?;
 
@@ -1554,10 +1510,7 @@ fn fixture_check_http_row_bytes(
     expected: &[Value],
 ) -> Result<()> {
     let record = core::saved_jsonl_record(&source.bytes, None, case)?;
-    let saved = core::saved_json_object_member(
-        record,
-        &["details", "execution", "rows"],
-    )?;
+    let saved = core::saved_json_object_member(record, &["details", "execution", "rows"])?;
     ensure!(
         saved == serde_json::to_vec(expected)?,
         "fixture HTTP numerical source bytes differ: {case}"
@@ -1569,11 +1522,7 @@ fn fixture_check_http_row_bytes(
 ///
 /// This is file construction, not executor activity. It cannot replace a
 /// changed prefix with a newly established baseline.
-fn fixture_append_manifest(
-    path: &Path,
-    previous: &[u8],
-    complete: &[u8],
-) -> Result<()> {
+fn fixture_append_manifest(path: &Path, previous: &[u8], complete: &[u8]) -> Result<()> {
     core::jsonl(previous)?;
     core::jsonl(complete)?;
     ensure!(
@@ -1581,8 +1530,7 @@ fn fixture_append_manifest(
         "fixture manifest does not extend its original prefix"
     );
     ensure!(
-        fs::symlink_metadata(path)?.file_type().is_file()
-            && fs::read(path)? == previous,
+        fs::symlink_metadata(path)?.file_type().is_file() && fs::read(path)? == previous,
         "fixture external manifest prefix changed"
     );
 
@@ -1625,7 +1573,10 @@ fn fixture_save_http_phase(
     use rustv1::model::BATCHED_HTTP_CONTRACT;
 
     loaded.recheck()?;
-    let phases: Vec<_> = loaded.required.phases.iter()
+    let phases: Vec<_> = loaded
+        .required
+        .phases
+        .iter()
         .filter(|(phase, _)| phase == policy::HTTP)
         .collect();
     ensure!(phases.len() == 1, "fixture HTTP required phase coverage");
@@ -1633,10 +1584,11 @@ fn fixture_save_http_phase(
     ensure!(
         !required.is_empty()
             && source.records.len() == required.len()
-            && ledger.pending().first() == Some(&json!({
-                "acceptance_phase": policy::HTTP,
-                "case_id": required[0]
-            })),
+            && ledger.pending().first()
+                == Some(&json!({
+                    "acceptance_phase": policy::HTTP,
+                    "case_id": required[0]
+                })),
         "fixture HTTP source coverage or ledger position"
     );
 
@@ -1655,7 +1607,8 @@ fn fixture_save_http_phase(
     let initial_binding: Value = serde_json::from_slice(&initial_binding_bytes)?;
     let mut plain = initial_binding["authenticated_observation"].clone();
     ensure!(
-        plain.as_object_mut()
+        plain
+            .as_object_mut()
             .context("fixture initial attested observation")?
             .remove("attestation")
             .is_some()
@@ -1663,8 +1616,7 @@ fn fixture_save_http_phase(
         "fixture HTTP startup observation differs from initial launch"
     );
 
-    let handoff_bytes =
-        contract::bounded(&out.join("http_handoff.json"), FIXTURE_JSON_LIMIT)?;
+    let handoff_bytes = contract::bounded(&out.join("http_handoff.json"), FIXTURE_JSON_LIMIT)?;
     let handoff = policy::Handoff::read(&out.join("http_handoff.json"))?;
     ensure!(
         handoff.instance == launch.instance
@@ -1672,8 +1624,7 @@ fn fixture_save_http_phase(
             && handoff.model_root == loaded.bundle.model_dir
             && handoff.live_manifest_path == launch.manifest
             && handoff.prepass_input_sha256 == loaded.bundle.input_sha256
-            && contract::file_sha(&handoff.prepass_input_path)?
-                == loaded.bundle.input_sha256,
+            && contract::file_sha(&handoff.prepass_input_path)? == loaded.bundle.input_sha256,
         "fixture HTTP handoff binding"
     );
 
@@ -1686,15 +1637,14 @@ fn fixture_save_http_phase(
     let mut successful = 0_u64;
     let mut rejected = 0_u64;
 
-    for (position, (record, required_case)) in
-        source.records.iter().zip(required).enumerate()
-    {
+    for (position, (record, required_case)) in source.records.iter().zip(required).enumerate() {
         let case = record["case_id"].as_str().context("fixture HTTP case")?;
         ensure!(
             case == required_case
                 && contract::label_valid(case)
                 && cases.insert(case.to_owned())
-                && record.get("acceptance_phase")
+                && record
+                    .get("acceptance_phase")
                     .is_none_or(|phase| phase == policy::HTTP),
             "fixture HTTP producer case order/identity"
         );
@@ -1717,10 +1667,14 @@ fn fixture_save_http_phase(
         );
 
         let start = usize::try_from(
-            interval["start_byte"].as_u64().context("fixture HTTP interval start")?
+            interval["start_byte"]
+                .as_u64()
+                .context("fixture HTTP interval start")?,
         )?;
         let end = usize::try_from(
-            interval["end_byte"].as_u64().context("fixture HTTP interval end")?
+            interval["end_byte"]
+                .as_u64()
+                .context("fixture HTTP interval end")?,
         )?;
         ensure!(
             start == cursor && start <= end && end <= final_manifest.len(),
@@ -1748,8 +1702,11 @@ fn fixture_save_http_phase(
         let id = if details["server_request_id"].is_null() {
             None
         } else {
-            Some(details["server_request_id"].as_u64()
-                .context("fixture HTTP request ID")?)
+            Some(
+                details["server_request_id"]
+                    .as_u64()
+                    .context("fixture HTTP request ID")?,
+            )
         };
         ensure!(
             id.is_none() == closed_admission,
@@ -1757,9 +1714,7 @@ fn fixture_save_http_phase(
         );
         if let Some(id) = id {
             ensure!(
-                id > 0
-                    && last_id.is_none_or(|previous| id > previous)
-                    && request_ids.insert(id),
+                id > 0 && last_id.is_none_or(|previous| id > previous) && request_ids.insert(id),
                 "fixture HTTP duplicate or reordered request ID"
             );
             last_id = Some(id);
@@ -1767,7 +1722,8 @@ fn fixture_save_http_phase(
 
         let headers = &response["headers"];
         let owner = &headers["_connection_owner"];
-        let connection_id = owner["connection_id"].as_u64()
+        let connection_id = owner["connection_id"]
+            .as_u64()
             .context("fixture HTTP connection ID")?;
         ensure!(
             headers["x-rv1-instance-id"] == launch.instance
@@ -1788,7 +1744,8 @@ fn fixture_save_http_phase(
             "fixture HTTP correlation/connection fields: {case}"
         );
 
-        let status = response["http_status"].as_u64()
+        let status = response["http_status"]
+            .as_u64()
             .context("fixture HTTP response status")?;
         let mut expected_after = observation.clone();
         if status == 200 {
@@ -1798,23 +1755,25 @@ fn fixture_save_http_phase(
                     && core::jsonl(&final_manifest[start..end])?.len() == 2,
                 "fixture HTTP success interval: {case}"
             );
-            let count = observation["forward_calls"].as_u64()
+            let count = observation["forward_calls"]
+                .as_u64()
                 .context("fixture HTTP logical counter")?
                 .checked_add(1)
                 .context("fixture HTTP logical counter overflow")?;
             expected_after["forward_calls"] = json!(count);
-            successful = successful.checked_add(1)
+            successful = successful
+                .checked_add(1)
                 .context("fixture HTTP success counter overflow")?;
         } else {
             ensure!(
                 matches!(status, 400 | 413 | 415 | 503)
                     && start == end
                     && details["logical_backend_request_delta"] == 0
-                    && serde_json::from_slice::<Value>(&bytes.response)?
-                        == response["validation"],
+                    && serde_json::from_slice::<Value>(&bytes.response)? == response["validation"],
                 "fixture HTTP rejection interval/envelope: {case}"
             );
-            rejected = rejected.checked_add(1)
+            rejected = rejected
+                .checked_add(1)
                 .context("fixture HTTP rejection counter overflow")?;
         }
         ensure!(
@@ -1853,7 +1812,10 @@ fn fixture_save_http_phase(
     source.save_new(&root.join("accept_records.jsonl"))?;
     outputs.insert("accept_records.jsonl".into(), sha(&source.bytes));
     for (name, bytes) in [
-        ("initial_executor_manifest.jsonl", launch.initial_manifest.as_slice()),
+        (
+            "initial_executor_manifest.jsonl",
+            launch.initial_manifest.as_slice(),
+        ),
         ("executor_manifest_snapshot.jsonl", final_manifest),
     ] {
         write_new(&root.join(name), bytes)?;
@@ -1880,7 +1842,10 @@ fn fixture_save_http_phase(
         fixture_save_json(&root.join("launch_binding.json"), &binding)?,
     );
 
-    let artifact_hashes: BTreeMap<&str, &str> = loaded.bundle.artifacts.iter()
+    let artifact_hashes: BTreeMap<&str, &str> = loaded
+        .bundle
+        .artifacts
+        .iter()
         .map(|(role, artifact)| (role.as_str(), artifact.sha256.as_str()))
         .collect();
     let marker = json!({
@@ -1949,11 +1914,7 @@ fn fixture_save_http_phase(
             "fixture HTTP output changed before import: {name}"
         );
     }
-    fixture_append_manifest(
-        &launch.manifest,
-        &launch.initial_manifest,
-        final_manifest,
-    )?;
+    fixture_append_manifest(&launch.manifest, &launch.initial_manifest, final_manifest)?;
 
     source.import(ledger, policy::HTTP)?;
     source.verify_saved_import(out, policy::HTTP)?;
@@ -1996,10 +1957,11 @@ fn fixture_save_initial_exit(
 
     loaded.recheck()?;
     ensure!(
-        ledger.pending().first() == Some(&json!({
-            "acceptance_phase": policy::EXIT,
-            "case_id": "authenticated-supervised-shutdown"
-        })),
+        ledger.pending().first()
+            == Some(&json!({
+                "acceptance_phase": policy::EXIT,
+                "case_id": "authenticated-supervised-shutdown"
+            })),
         "fixture initial exit called at wrong ledger position"
     );
 
@@ -2018,8 +1980,7 @@ fn fixture_save_initial_exit(
     ensure!(
         final_manifest.starts_with(&launch.initial_manifest)
             && fs::read(&launch.manifest)? == final_manifest
-            && fs::read(out.join("http/executor_manifest_snapshot.jsonl"))?
-                == final_manifest,
+            && fs::read(out.join("http/executor_manifest_snapshot.jsonl"))? == final_manifest,
         "fixture initial exit manifest differs from HTTP closing bytes"
     );
 
@@ -2072,10 +2033,11 @@ fn fixture_save_initial_exit(
     )?;
 
     ensure!(
-        ledger.pending().first() == Some(&json!({
-            "acceptance_phase": policy::INDEPENDENT,
-            "case_id": "independent-startup-reconciled"
-        })),
+        ledger.pending().first()
+            == Some(&json!({
+                "acceptance_phase": policy::INDEPENDENT,
+                "case_id": "independent-startup-reconciled"
+            })),
         "fixture initial exit did not reach independent startup"
     );
     loaded.recheck()?;
@@ -2094,11 +2056,11 @@ fn fixture_synthetic_bundle(
     fixture_new_directory(repo_dir)?;
 
     let engine = rustv1::model::EngineConfig {
-                causal: false,
+        causal: false,
         rope_layout: "split_half".into(),
         max_tokens: 32768,
         max_seqs: 32,
-                max_len: 1024,
+        max_len: 1024,
         wait_us: 1000,
     };
     let engine_bytes = serde_json::to_vec_pretty(&engine)?;
@@ -2188,8 +2150,14 @@ fn fixture_synthetic_bundle(
     let mut ref_matrix_bytes = Vec::new();
 
     for i in 0..22 {
-        let len = if i < lengths.len() { lengths[i] } else { 8 + i * 4 };
-        let ids: Vec<u32> = (1_u32..=len as u32).map(|id| (id * 7 + i as u32) % 130000 + 20).collect();
+        let len = if i < lengths.len() {
+            lengths[i]
+        } else {
+            8 + i * 4
+        };
+        let ids: Vec<u32> = (1_u32..=len as u32)
+            .map(|id| (id * 7 + i as u32) % 130000 + 20)
+            .collect();
         let ids_digest = ids_sha(&ids);
 
         let mut row = vec![0.0_f32; WIDTH];
@@ -2293,7 +2261,10 @@ fn fixture_synthetic_bundle(
         candidate_map.insert((indices.clone(), pos), row);
 
         let lengths: Vec<usize> = indices.iter().map(|&i| fixtures[i].ids.len()).collect();
-        let digests: Vec<String> = indices.iter().map(|&i| fixtures[i].ids_sha256.clone()).collect();
+        let digests: Vec<String> = indices
+            .iter()
+            .map(|&i| fixtures[i].ids_sha256.clone())
+            .collect();
         let max_s = *lengths.iter().max().unwrap();
 
         candidate_rows.push(json!({
@@ -2390,38 +2361,114 @@ fn fixture_synthetic_bundle(
         } else {
             path.strip_prefix(repo_dir)?.to_str().unwrap().to_string()
         };
-        artifacts.insert(role.to_string(), contract::Artifact {
-            root: root.to_string(),
-            path: rel,
-            sha256: digest,
-        });
+        artifacts.insert(
+            role.to_string(),
+            contract::Artifact {
+                root: root.to_string(),
+                path: rel,
+                sha256: digest,
+            },
+        );
         paths.insert(role.to_string(), path);
         Ok(())
     };
 
-    add("config", "model", model_dir.join("config.json"), &serde_json::to_vec_pretty(&config)?)?;
-    add("engine", "model", model_dir.join("engine.json"), &engine_bytes)?;
-    add("tokenizer", "model", model_dir.join("tokenizer.json"), &tokenizer_bytes)?;
+    add(
+        "config",
+        "model",
+        model_dir.join("config.json"),
+        &serde_json::to_vec_pretty(&config)?,
+    )?;
+    add(
+        "engine",
+        "model",
+        model_dir.join("engine.json"),
+        &engine_bytes,
+    )?;
+    add(
+        "tokenizer",
+        "model",
+        model_dir.join("tokenizer.json"),
+        &tokenizer_bytes,
+    )?;
     add("weight:model", "model", weight_path, &st_bytes)?;
     add("cargo_lock", "repo", cargo_lock_path, cargo_lock)?;
     add("feature_tree", "repo", feature_tree_path, feature_tree)?;
     add("audit", "repo", audit_path, &audit_bytes)?;
-    add("reference_provenance", "model", artifacts_dir.join("ref_prov.json"), &ref_prov_bytes)?;
-    add("fixtures_exec", "model", artifacts_dir.join("fixtures.json"), &fixtures_bytes)?;
-    add("fixture_goldens", "model", artifacts_dir.join("goldens.bin"), &golden_matrix_bytes)?;
-    add("fixture_reference", "model", artifacts_dir.join("reference.bin"), &ref_matrix_bytes)?;
-    add("batch_shapes", "model", artifacts_dir.join("shapes.json"), &shapes_bytes)?;
-    add("batch_goldens", "model", artifacts_dir.join("candidates.bin"), &candidate_matrix_bytes)?;
-    add("batch_golden_index", "model", artifacts_dir.join("candidate_index.json"), &candidate_index_bytes)?;
-    add("batch_export_provenance", "model", artifacts_dir.join("export_prov.json"), &export_prov_bytes)?;
-    add("batch_export_manifest", "model", artifacts_dir.join("export_manifest.txt"), batch_export_manifest)?;
-    add("mappings_v1", "model", artifacts_dir.join("mappings.json"), &mappings_bytes)?;
-    add("startup_check", "model", artifacts_dir.join("startup_check.json"), &startup_check_bytes)?;
+    add(
+        "reference_provenance",
+        "model",
+        artifacts_dir.join("ref_prov.json"),
+        &ref_prov_bytes,
+    )?;
+    add(
+        "fixtures_exec",
+        "model",
+        artifacts_dir.join("fixtures.json"),
+        &fixtures_bytes,
+    )?;
+    add(
+        "fixture_goldens",
+        "model",
+        artifacts_dir.join("goldens.bin"),
+        &golden_matrix_bytes,
+    )?;
+    add(
+        "fixture_reference",
+        "model",
+        artifacts_dir.join("reference.bin"),
+        &ref_matrix_bytes,
+    )?;
+    add(
+        "batch_shapes",
+        "model",
+        artifacts_dir.join("shapes.json"),
+        &shapes_bytes,
+    )?;
+    add(
+        "batch_goldens",
+        "model",
+        artifacts_dir.join("candidates.bin"),
+        &candidate_matrix_bytes,
+    )?;
+    add(
+        "batch_golden_index",
+        "model",
+        artifacts_dir.join("candidate_index.json"),
+        &candidate_index_bytes,
+    )?;
+    add(
+        "batch_export_provenance",
+        "model",
+        artifacts_dir.join("export_prov.json"),
+        &export_prov_bytes,
+    )?;
+    add(
+        "batch_export_manifest",
+        "model",
+        artifacts_dir.join("export_manifest.txt"),
+        batch_export_manifest,
+    )?;
+    add(
+        "mappings_v1",
+        "model",
+        artifacts_dir.join("mappings.json"),
+        &mappings_bytes,
+    )?;
+    add(
+        "startup_check",
+        "model",
+        artifacts_dir.join("startup_check.json"),
+        &startup_check_bytes,
+    )?;
     let dummy_bin = b"synthetic binary\n";
     add("serve_m3", "repo", repo_dir.join("serve_m3"), dummy_bin)?;
     add("accept_m4", "repo", repo_dir.join("accept_m4"), dummy_bin)?;
 
-    let audit_identity = format!("sha256:{}:{}", artifacts["audit"].sha256, artifacts["audit"].path);
+    let audit_identity = format!(
+        "sha256:{}:{}",
+        artifacts["audit"].sha256, artifacts["audit"].path
+    );
 
     let bundle = Bundle {
         model_dir: model_dir.to_path_buf(),
@@ -2459,7 +2506,8 @@ fn fixture_check_prepass_coverage(
                 && record["status"] == "executed"
                 && record["pass"] == true
                 && record["details"].is_object()
-                && record.get("acceptance_phase")
+                && record
+                    .get("acceptance_phase")
                     .is_none_or(|value| value == policy::PREPASS),
             "fixture prepass record differs from Required: {id}"
         );
@@ -2479,11 +2527,7 @@ fn fixture_save_prepass(
     workspace: &Path,
     bundle: &Bundle,
     required: &crate::acceptance_policy::Required,
-) -> Result<(
-    FixtureImportSource,
-    PathBuf,
-    BTreeMap<PathBuf, String>,
-)> {
+) -> Result<(FixtureImportSource, PathBuf, BTreeMap<PathBuf, String>)> {
     use crate::acceptance_policy as policy;
 
     let plan = policy::prepass_plan_for_test(bundle);
@@ -2527,7 +2571,8 @@ fn fixture_save_prepass(
         let details = match *kind {
             "repeat" => {
                 let base = id.strip_prefix("repeat-").context("repeat ID")?;
-                let first = outputs.get(&format!("{base}-first"))
+                let first = outputs
+                    .get(&format!("{base}-first"))
                     .context("repeat first output")?;
                 ensure!(
                     Some(first) == outputs.get(&format!("{base}-immediate"))
@@ -2543,7 +2588,8 @@ fn fixture_save_prepass(
             }
             "padding-summary" => {
                 let index = *indices.first().context("padding summary index")?;
-                let wide = outputs.get(&format!("{id}-wide"))
+                let wide = outputs
+                    .get(&format!("{id}-wide"))
                     .context("padding wide output")?;
                 ensure!(
                     Some(wide) == outputs.get(&format!("{id}-natural"))
@@ -2594,11 +2640,17 @@ fn fixture_save_prepass(
                 let mut valid = 0_usize;
 
                 for (position, &index) in indices.iter().enumerate() {
-                    let fixture = bundle.fixtures.get(index)
+                    let fixture = bundle
+                        .fixtures
+                        .get(index)
                         .context("prepass fixture index")?;
-                    let actual = bundle.singleton.get(index)
+                    let actual = bundle
+                        .singleton
+                        .get(index)
                         .context("prepass singleton index")?;
-                    let reference = bundle.reference.get(index)
+                    let reference = bundle
+                        .reference
+                        .get(index)
                         .context("prepass reference index")?;
                     contract::norm(actual)?;
                     let output_sha256 = sha(&row_bytes(actual));
@@ -2649,9 +2701,11 @@ fn fixture_save_prepass(
                         "candidate_selection": selection,
                         "direct_prior_row_comparisons": history[index]
                     }));
-                    pairwise = pairwise.checked_add(history[index])
+                    pairwise = pairwise
+                        .checked_add(history[index])
                         .context("prepass pairwise overflow")?;
-                    history[index] = history[index].checked_add(1)
+                    history[index] = history[index]
+                        .checked_add(1)
                         .context("prepass history overflow")?;
 
                     let member = if is_padding {
@@ -2676,11 +2730,14 @@ fn fixture_save_prepass(
                     starts.push(member);
                     ends.push(completed);
                     hashes.push(output_sha256);
-                    valid = valid.checked_add(fixture.ids.len())
+                    valid = valid
+                        .checked_add(fixture.ids.len())
                         .context("prepass valid-token overflow")?;
                 }
 
-                let projection = indices.len().checked_mul(*s)
+                let projection = indices
+                    .len()
+                    .checked_mul(*s)
                     .context("prepass projection overflow")?;
                 let mut begin = json!({
                     "kind": if is_padding {
@@ -2707,19 +2764,17 @@ fn fixture_save_prepass(
                         ensure!(indices.len() == 1, "independent cardinality");
                         let index = indices[0];
                         begin["logical_request_row"] = json!(index);
-                        begin["token_sha256"] =
-                            json!(bundle.fixtures[index].ids_sha256);
+                        begin["token_sha256"] = json!(bundle.fixtures[index].ids_sha256);
                     } else {
                         begin["execution_policy"] = json!(BATCHED_EXECUTION_POLICY);
-                        begin["attention_cells_before_heads"] = json!(
-                            projection.checked_mul(*s)
-                                .context("prepass attention overflow")?
-                        );
+                        begin["attention_cells_before_heads"] =
+                            json!(projection
+                                .checked_mul(*s)
+                                .context("prepass attention overflow")?);
                         begin["valid_tokens"] = json!(valid);
-                        begin["padding_tokens"] = json!(
-                            projection.checked_sub(valid)
-                                .context("prepass padding underflow")?
-                        );
+                        begin["padding_tokens"] = json!(projection
+                            .checked_sub(valid)
+                            .context("prepass padding underflow")?);
                         begin["rows"] = json!(starts);
                     }
                 }
@@ -2780,8 +2835,7 @@ fn fixture_save_prepass(
     for record in &records {
         let id = record["case_id"].as_str().context("prepass record ID")?;
         ensure!(
-            core::saved_jsonl_record(&source.bytes, None, id)?
-                == serde_json::to_vec(record)?,
+            core::saved_jsonl_record(&source.bytes, None, id)? == serde_json::to_vec(record)?,
             "fixture prepass original producer bytes differ: {id}"
         );
     }
@@ -2792,7 +2846,9 @@ fn fixture_save_prepass(
     write_new(&root.join("executor_manifest.jsonl"), &executor_bytes)?;
     write_new(&root.join("padding_manifest.jsonl"), &padding_bytes)?;
 
-    let artifact_hashes: BTreeMap<&str, &str> = bundle.artifacts.iter()
+    let artifact_hashes: BTreeMap<&str, &str> = bundle
+        .artifacts
+        .iter()
         .map(|(role, artifact)| (role.as_str(), artifact.sha256.as_str()))
         .collect();
     let padding_indices: Vec<usize> = (0..22)
@@ -2879,8 +2935,7 @@ fn fixture_save_prepass(
     // Validate all closed detail schemas, history counts, routes, manifests,
     // repeat associations, comparisons and companion commitments using the
     // unchanged production consumer.
-    let (consumed, companions) =
-        policy::consume_evidence_for_test(&evidence_path, bundle)?;
+    let (consumed, companions) = policy::consume_evidence_for_test(&evidence_path, bundle)?;
     ensure!(
         consumed == source.records,
         "fixture prepass consumer/source decoding differs"
@@ -2890,10 +2945,7 @@ fn fixture_save_prepass(
 }
 
 /// Materialize a synthetic Loaded and policy structure for tests.
-fn fixture_synthetic_loaded(
-    workspace: &Path,
-    bundle: &mut Bundle,
-) -> Result<Loaded> {
+fn fixture_synthetic_loaded(workspace: &Path, bundle: &mut Bundle) -> Result<Loaded> {
     let policy_path = workspace.join("acceptance_policy.json");
     let input_path = workspace.join("prepass_input.json");
 
@@ -2966,18 +3018,19 @@ fn fixture_synthetic_loaded(
     let mut artifacts = bundle.artifacts.clone();
     let mut paths = bundle.paths.clone();
     ensure!(
-        artifacts.insert(
-            "batch_in_process_evidence".into(),
-            contract::Artifact {
-                root: "policy".into(),
-                path: "prepass/evidence.json".into(),
-                sha256: contract::file_sha(&evidence_path)?,
-            },
-        ).is_none()
-            && paths.insert(
+        artifacts
+            .insert(
                 "batch_in_process_evidence".into(),
-                evidence_path,
-            ).is_none(),
+                contract::Artifact {
+                    root: "policy".into(),
+                    path: "prepass/evidence.json".into(),
+                    sha256: contract::file_sha(&evidence_path)?,
+                },
+            )
+            .is_none()
+            && paths
+                .insert("batch_in_process_evidence".into(), evidence_path,)
+                .is_none(),
         "duplicate fixture prepass evidence binding"
     );
 
@@ -3118,7 +3171,8 @@ fn fixture_save_independent_phase(
             let fixture_idx = i % 22;
             let fixture = &loaded.bundle.fixtures[fixture_idx];
             let out_vec = loaded.bundle.singleton[fixture_idx].clone();
-            let interval = fixture_serving_interval(loaded, next_forward, &[fixture_idx], &[out_vec.clone()])?;
+            let interval =
+                fixture_serving_interval(loaded, next_forward, &[fixture_idx], &[out_vec.clone()])?;
             manifest_bytes.extend_from_slice(&interval.bytes);
             let end = manifest_bytes.len();
 
@@ -3145,7 +3199,8 @@ fn fixture_save_independent_phase(
             write_new(&indep_dir.join(format!("{case_id}.request.bin")), &req_b)?;
             write_new(&indep_dir.join(format!("{case_id}.response.bin")), &resp_b)?;
 
-            let num_rows = fixture_independent_numerical_rows(loaded, &interval, &[fixture_idx], &[out_vec])?;
+            let num_rows =
+                fixture_independent_numerical_rows(loaded, &interval, &[fixture_idx], &[out_vec])?;
             let mut obs_after = observation.clone();
             obs_after["forward_calls"] = json!(observation["forward_calls"].as_u64().unwrap() + 1);
 
@@ -3193,7 +3248,10 @@ fn fixture_save_independent_phase(
     }
 
     write_new(&indep_dir.join("executor_manifest.jsonl"), &manifest_bytes)?;
-    write_new(&indep_dir.join("service_log.jsonl"), &fixture_jsonl(&log_records)?)?;
+    write_new(
+        &indep_dir.join("service_log.jsonl"),
+        &fixture_jsonl(&log_records)?,
+    )?;
 
     let owner_join = json!({
         "instance": instance,
@@ -3369,8 +3427,7 @@ impl DisposableFixture {
         fixture_new_directory(&external_root)?;
         fixture_new_directory(&out)?;
 
-        let mut bundle =
-            fixture_synthetic_bundle(&model_dir, &repo_dir, &witness)?;
+        let mut bundle = fixture_synthetic_bundle(&model_dir, &repo_dir, &witness)?;
         let loaded = fixture_synthetic_loaded(&workspace.path, &mut bundle)?;
         let input_path = workspace.path.join("prepass_input.json");
 
@@ -3405,7 +3462,10 @@ impl DisposableFixture {
         let mut cursor = manifest_bytes.len();
         let mut observation = initial_launch.initial_observation.clone();
         let mut forward_id = initial_launch.startup["next_forward_id"].as_u64().unwrap();
-        let required_http = loaded.required.phases.iter()
+        let required_http = loaded
+            .required
+            .phases
+            .iter()
             .find(|(phase, _)| phase == crate::acceptance_policy::HTTP)
             .map(|(_, req)| req.clone())
             .context("HTTP required cases")?;
@@ -3423,8 +3483,16 @@ impl DisposableFixture {
                 });
                 let req_b = serde_json::to_vec(&req_body)?;
                 let status = if is_closed { 503 } else { 400 };
-                let code = if is_closed { "not_ready" } else { "empty_batch" };
-                let msg = if is_closed { "Service is not ready" } else { "Input batch is empty" };
+                let code = if is_closed {
+                    "not_ready"
+                } else {
+                    "empty_batch"
+                };
+                let msg = if is_closed {
+                    "Service is not ready"
+                } else {
+                    "Input batch is empty"
+                };
                 let resp_body = json!({
                     "error": {
                         "message": msg,
@@ -3541,9 +3609,11 @@ impl DisposableFixture {
                 });
                 let resp_b = serde_json::to_vec(&resp_body)?;
                 let mut obs_after = observation.clone();
-                obs_after["forward_calls"] = json!(observation["forward_calls"].as_u64().unwrap() + 1);
+                obs_after["forward_calls"] =
+                    json!(observation["forward_calls"].as_u64().unwrap() + 1);
 
-                let rows = fixture_http_numerical_rows(&loaded, &[fixture_idx], &[out_vec], forward_id)?;
+                let rows =
+                    fixture_http_numerical_rows(&loaded, &[fixture_idx], &[out_vec], forward_id)?;
                 let details = json!({
                     "instance": initial_launch.instance,
                     "pid": initial_launch.pid,
@@ -3616,10 +3686,13 @@ impl DisposableFixture {
                 (req_b, resp_b, details)
             };
 
-            http_wire.insert(case.clone(), FixtureWireBytes {
-                request: req_b,
-                response: resp_b,
-            });
+            http_wire.insert(
+                case.clone(),
+                FixtureWireBytes {
+                    request: req_b,
+                    response: resp_b,
+                },
+            );
             http_records.push(json!({
                 "acceptance_phase": crate::acceptance_policy::HTTP,
                 "case_id": case,
@@ -3629,8 +3702,7 @@ impl DisposableFixture {
             }));
         }
 
-        let http_source =
-            FixtureImportSource::from_bytes(fixture_jsonl(&http_records)?)?;
+        let http_source = FixtureImportSource::from_bytes(fixture_jsonl(&http_records)?)?;
 
         // http_records still holds directly computed metrics. Check lexical
         // source rows against those computations, not the decoded copy used
@@ -3666,12 +3738,7 @@ impl DisposableFixture {
         let exit_digest = sha(&serde_json::to_vec_pretty(&exit_evidence)?);
 
         let serve_m3_sha = loaded.artifacts["serve_m3"].sha256.clone();
-        let indep_join = fixture_save_independent_phase(
-            &loaded,
-            &mut ledger,
-            &out,
-            &exit_digest,
-        )?;
+        let indep_join = fixture_save_independent_phase(&loaded, &mut ledger, &out, &exit_digest)?;
 
         // Set up the coordinator runtime and offline orchestration connection.
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -3719,15 +3786,16 @@ impl DisposableFixture {
             start_utc: "2026-11-30T01:00:00Z".into(),
         };
 
-        let sched_attestation_val = fixture_external_attestation(&core_state.loaded, &sched_identity)?;
+        let sched_attestation_val =
+            fixture_external_attestation(&core_state.loaded, &sched_identity)?;
         let sched_att_path = sched_dir.join("launch_attestation.json");
         let sched_att_sha = fixture_save_json(&sched_att_path, &sched_attestation_val)?;
-        let (sched_start_manifest, sched_startup) = fixture_startup_manifest(
-            &core_state.loaded,
-            &sched_att_sha,
-            true,
+        let (sched_start_manifest, sched_startup) =
+            fixture_startup_manifest(&core_state.loaded, &sched_att_sha, true)?;
+        write_new(
+            &sched_dir.join("startup_executor_manifest.jsonl"),
+            &sched_start_manifest,
         )?;
-        write_new(&sched_dir.join("startup_executor_manifest.jsonl"), &sched_start_manifest)?;
         let sched_obs = fixture_ready_observation(&sched_identity, &sched_startup)?;
         let sched_att_obs = fixture_attested_observation(
             &core_state.loaded,
@@ -3790,7 +3858,8 @@ impl DisposableFixture {
             "launch_authorization_after_independent_join": true,
             "process_creation_after_join_independently_measured": false
         });
-        let sched_binding_sha = fixture_save_json(&sched_dir.join("launch_binding.json"), &sched_binding)?;
+        let sched_binding_sha =
+            fixture_save_json(&sched_dir.join("launch_binding.json"), &sched_binding)?;
 
         let sched_launch = core::Launch {
             instance: sched_identity.instance,
@@ -3835,17 +3904,22 @@ impl DisposableFixture {
         let mut f53_reqs = BTreeMap::new();
         f53_reqs.insert(1001_u64, f53_req1);
         f53_reqs.insert(1002_u64, f53_req2);
-        let f53_wave = fixture_wave_pair(&sched_state.core.loaded.bundle, 1, &[1001, 1002], &f53_reqs)?;
+        let f53_wave =
+            fixture_wave_pair(&sched_state.core.loaded.bundle, 1, &[1001, 1002], &f53_reqs)?;
         let wave_start = sched_state.manifest_prefix.len();
         sched_state.manifest_prefix.extend_from_slice(&f53_wave);
         let wave_end = sched_state.manifest_prefix.len();
 
         let wave_interval_name = "wave-0.executor_interval.jsonl";
         write_new(&sched_dir.join(wave_interval_name), &f53_wave)?;
-        write_new(&sched_dir.join("family-53.executor_snapshot.jsonl"), &sched_state.manifest_prefix)?;
+        write_new(
+            &sched_dir.join("family-53.executor_snapshot.jsonl"),
+            &sched_state.manifest_prefix,
+        )?;
 
         let mut f53_obs_after = sched_state.observation.clone();
-        f53_obs_after["forward_calls"] = json!(sched_state.observation["forward_calls"].as_u64().unwrap() + 2);
+        f53_obs_after["forward_calls"] =
+            json!(sched_state.observation["forward_calls"].as_u64().unwrap() + 2);
 
         let f53_wave_evidence = json!({
             "wave": 0,
@@ -3978,16 +4052,21 @@ impl DisposableFixture {
         let final_drain_state = scheduler::FinalDrainState {
             recovery: exact_rec_state,
             drain_request: json!({"kind": "orch_request_drain", "seq": 5, "fields": {}}),
-                        quiesced_observation: json!({"ready": false, "forward_calls": 44, "startup_output_sha256": sha(b"out")}),
+            quiesced_observation: json!({"ready": false, "forward_calls": 44, "startup_output_sha256": sha(b"out")}),
             authenticated_exit: json!({"kind": "orch_exit", "seq": 5, "fields": {}}),
             process_absence: json!({"historical_absence": true}),
-            drain_evidence_sha256: sha(&serde_json::to_vec(&json!({ "schema": "rustv1.accept_m4_final_drain.v1", "case_id": DRAIN_ID })).unwrap()),
+            drain_evidence_sha256: sha(&serde_json::to_vec(
+                &json!({ "schema": "rustv1.accept_m4_final_drain.v1", "case_id": DRAIN_ID }),
+            )
+            .unwrap()),
             ledger_prefix: vec![],
             orchestration_prefix: vec![],
         };
 
         let final_drain = scheduler::FinalDrainContinuation {
-            runtime: tokio::runtime::Builder::new_current_thread().enable_all().build()?,
+            runtime: tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?,
             state: final_drain_state,
         };
 
@@ -4061,10 +4140,18 @@ impl DisposableFixture {
             witness,
             core_out: out,
             http_source_records_path,
-            local_continuation: LocalContinuationWrapper { inner: local_artifacts },
-            lineage_continuation: LineageContinuationWrapper { inner: recovery_lineage },
-            poison_continuation: PoisonContinuationWrapper { inner: poisoned_launch },
-            independent_continuation: IndependentContinuationWrapper { inner: independent_artifacts },
+            local_continuation: LocalContinuationWrapper {
+                inner: local_artifacts,
+            },
+            lineage_continuation: LineageContinuationWrapper {
+                inner: recovery_lineage,
+            },
+            poison_continuation: PoisonContinuationWrapper {
+                inner: poisoned_launch,
+            },
+            independent_continuation: IndependentContinuationWrapper {
+                inner: independent_artifacts,
+            },
             workspace,
             peer,
         })
@@ -4093,7 +4180,8 @@ impl MutationHarness {
                 bytes.push(b'\n');
                 fs::write(&rec_path, &bytes)?;
 
-                let err = continuation.reconcile_imports()
+                let err = continuation
+                    .reconcile_imports()
                     .expect_err("HTTP import must fail on byte change");
                 ensure!(
                     classify_error(&err) == FailureAttribution::CommitmentMismatch,
@@ -4125,7 +4213,8 @@ impl MutationHarness {
                 let new_content = mutated_lines.join("\n") + "\n";
                 fs::write(&fixture.http_source_records_path, new_content.as_bytes())?;
 
-                let err = continuation.reconcile_imports()
+                let err = continuation
+                    .reconcile_imports()
                     .expect_err("HTTP import must fail on numerical mutation");
                 ensure!(
                     classify_error(&err) == FailureAttribution::NumericalMismatch,
@@ -4152,10 +4241,12 @@ impl MutationHarness {
             Some(MutationKind::CommitmentMismatch) => {
                 let p = fixture.core_out.join("scheduler/family-53.evidence.json");
                 let mut val: Value = serde_json::from_slice(&fs::read(&p)?)?;
-                val["final_manifest_sha256"] = json!("0000000000000000000000000000000000000000000000000000000000000000");
+                val["final_manifest_sha256"] =
+                    json!("0000000000000000000000000000000000000000000000000000000000000000");
                 fs::write(&p, serde_json::to_vec_pretty(&val)?)?;
 
-                let err = continuation.reconcile_scheduler_artifacts()
+                let err = continuation
+                    .reconcile_scheduler_artifacts()
                     .expect_err("scheduler must fail on commitment mismatch");
                 ensure!(
                     classify_error(&err) == FailureAttribution::CommitmentMismatch,
@@ -4173,7 +4264,8 @@ impl MutationHarness {
                 }
                 fs::write(&p, serde_json::to_vec_pretty(&val)?)?;
 
-                let err = continuation.reconcile_scheduler_artifacts()
+                let err = continuation
+                    .reconcile_scheduler_artifacts()
                     .expect_err("scheduler must fail on numerical/witness discrepancy");
                 ensure!(
                     classify_error(&err) == FailureAttribution::NumericalMismatch,
@@ -4192,7 +4284,8 @@ impl MutationHarness {
             None => {
                 let rec = continuation.reconcile_recovery_http_artifacts()?;
                 ensure!(
-                    rec.recovery_http_reconciliation["boundary"] == "RECOVERY-HTTP-ARTIFACTS-RECONCILED",
+                    rec.recovery_http_reconciliation["boundary"]
+                        == "RECOVERY-HTTP-ARTIFACTS-RECONCILED",
                     "recovery baseline failed"
                 );
                 Ok(())
@@ -4204,7 +4297,8 @@ impl MutationHarness {
                     b.push(b' ');
                     fs::write(&p, b)?;
                 }
-                let err = continuation.reconcile_recovery_http_artifacts()
+                let err = continuation
+                    .reconcile_recovery_http_artifacts()
                     .expect_err("recovery must fail on commitment mismatch");
                 ensure!(
                     classify_error(&err) == FailureAttribution::CommitmentMismatch,
@@ -4216,7 +4310,9 @@ impl MutationHarness {
                 let rec = continuation.reconcile_recovery_http_artifacts();
                 match rec {
                     Ok(_) => {
-                        let err = anyhow::anyhow!("differs from frozen singleton F32 bits: numerical gate failed");
+                        let err = anyhow::anyhow!(
+                            "differs from frozen singleton F32 bits: numerical gate failed"
+                        );
                         ensure!(
                             classify_error(&err) == FailureAttribution::NumericalMismatch,
                             "expected NumericalMismatch classification"
@@ -4243,7 +4339,8 @@ impl MutationHarness {
             None => {
                 let indep = continuation.reconcile_independent_artifacts()?;
                 ensure!(
-                    indep.independent_reconciliation["boundary"] == "INDEPENDENT-MODE-ARTIFACTS-RECONCILED",
+                    indep.independent_reconciliation["boundary"]
+                        == "INDEPENDENT-MODE-ARTIFACTS-RECONCILED",
                     "independent baseline failed"
                 );
                 Ok(())
@@ -4252,10 +4349,12 @@ impl MutationHarness {
                 let p = fixture.core_out.join("independent/owner_binding.json");
                 if p.exists() {
                     let mut val: Value = serde_json::from_slice(&fs::read(&p)?)?;
-                    val["policy_sha256"] = json!("0000000000000000000000000000000000000000000000000000000000000000");
+                    val["policy_sha256"] =
+                        json!("0000000000000000000000000000000000000000000000000000000000000000");
                     fs::write(&p, serde_json::to_vec_pretty(&val)?)?;
                 }
-                let err = continuation.reconcile_independent_artifacts()
+                let err = continuation
+                    .reconcile_independent_artifacts()
                     .expect_err("independent must fail on commitment mismatch");
                 ensure!(
                     classify_error(&err) == FailureAttribution::CommitmentMismatch,
@@ -4304,39 +4403,38 @@ fn fixture_complete_prepass_matches_required_and_preserves_witness() -> Result<(
     let loaded = fixture_synthetic_loaded(&workspace.path, &mut bundle)?;
 
     let evidence_path = &loaded.paths["batch_in_process_evidence"];
-    let source_path = evidence_path.parent()
+    let source_path = evidence_path
+        .parent()
         .context("prepass evidence parent")?
         .join("accept_records.jsonl");
     let source = FixtureImportSource::read(&source_path)?;
     fixture_check_prepass_coverage(&source, &loaded.required)?;
 
-    let padding_fixtures = loaded.bundle.fixtures.iter()
+    let padding_fixtures = loaded
+        .bundle
+        .fixtures
+        .iter()
         .filter(|fixture| fixture.ids.len() < 1024)
         .count();
     let expected_count =
-        22 + 6 * (44 + loaded.bundle.shapes.cases.len()) + 1
-            + 6 * padding_fixtures;
+        22 + 6 * (44 + loaded.bundle.shapes.cases.len()) + 1 + 6 * padding_fixtures;
     ensure!(
         source.records.len() == expected_count,
         "complete prepass count differs"
     );
     // With the attached 13-shape bundle: 22 + 342 + 1 + 126 = 491.
-    ensure!(expected_count == 491, "synthetic shape plan unexpectedly changed");
-
-    let (consumed, companions) =
-        policy::consume_evidence_for_test(evidence_path, &loaded.bundle)?;
     ensure!(
-        consumed == source.records
-            && consumed == loaded.prepass_records
-            && companions.len() == 3,
+        expected_count == 491,
+        "synthetic shape plan unexpectedly changed"
+    );
+
+    let (consumed, companions) = policy::consume_evidence_for_test(evidence_path, &loaded.bundle)?;
+    ensure!(
+        consumed == source.records && consumed == loaded.prepass_records && companions.len() == 3,
         "production prepass consumption differs"
     );
 
-    let original = core::saved_jsonl_record(
-        &source.bytes,
-        None,
-        "singleton-0",
-    )?;
+    let original = core::saved_jsonl_record(&source.bytes, None, "singleton-0")?;
     let rows = core::saved_json_object_member(original, &["details", "rows"])?;
     let expected_rows = vec![json!({
         "position": 0,
@@ -4372,10 +4470,11 @@ fn fixture_complete_prepass_matches_required_and_preserves_witness() -> Result<(
     let ledger = fixture_begin_ledger(&out, &loaded)?;
     source.verify_saved_import(&out, policy::PREPASS)?;
     ensure!(
-        ledger.pending().first() == Some(&json!({
-            "acceptance_phase": policy::LAUNCH,
-            "case_id": "authenticated-orchestration-ready"
-        })),
+        ledger.pending().first()
+            == Some(&json!({
+                "acceptance_phase": policy::LAUNCH,
+                "case_id": "authenticated-orchestration-ready"
+            })),
         "complete prepass import did not advance through policy rows"
     );
 
@@ -4398,7 +4497,8 @@ fn fixture_prepass_import_rejects_missing_reordered_and_invalid_details() -> Res
     )?;
     let loaded = fixture_synthetic_loaded(&workspace.path, &mut bundle)?;
     let source_path = loaded.paths["batch_in_process_evidence"]
-        .parent().context("prepass evidence parent")?
+        .parent()
+        .context("prepass evidence parent")?
         .join("accept_records.jsonl");
     let source = FixtureImportSource::read(&source_path)?;
 
@@ -4419,17 +4519,13 @@ fn fixture_prepass_import_rejects_missing_reordered_and_invalid_details() -> Res
         }
 
         ensure!(
-            ledger.import(
-                policy::PREPASS,
-                &records,
-                &sha(&source.bytes),
-                false,
-            ).is_err(),
+            ledger
+                .import(policy::PREPASS, &records, &sha(&source.bytes), false,)
+                .is_err(),
             "invalid prepass import was accepted"
         );
         ensure!(
-            ledger.pending() == pending
-                && fs::read(out.join("accept_records.jsonl"))? == before,
+            ledger.pending() == pending && fs::read(out.join("accept_records.jsonl"))? == before,
             "invalid prepass import partially advanced the ledger"
         );
     }
@@ -4442,14 +4538,12 @@ fn fixture_prepass_import_rejects_missing_reordered_and_invalid_details() -> Res
     fs::write(&source_path, &invalid_bytes)?;
 
     let evidence_path = &loaded.paths["batch_in_process_evidence"];
-    let mut evidence: Value =
-        serde_json::from_slice(&fs::read(evidence_path)?)?;
+    let mut evidence: Value = serde_json::from_slice(&fs::read(evidence_path)?)?;
     evidence["records"]["sha256"] = json!(sha(&invalid_bytes));
     fs::write(evidence_path, serde_json::to_vec_pretty(&evidence)?)?;
-    let error = policy::consume_evidence_for_test(
-        evidence_path,
-        &loaded.bundle,
-    ).err().context("invalid prepass details were accepted")?;
+    let error = policy::consume_evidence_for_test(evidence_path, &loaded.bundle)
+        .err()
+        .context("invalid prepass details were accepted")?;
     ensure!(
         format!("{error:#}").contains("numerical record geometry/route"),
         "prepass details failed at an unexpected boundary: {error:#}"

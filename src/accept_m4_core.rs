@@ -2260,10 +2260,8 @@ mod retained_snapshot_tests {
     #[cfg(feature = "scheduler-test-seam")]
     #[test]
     fn orchestration_snapshot_does_not_fork_or_reset_the_protocol() {
-        let root = std::env::temp_dir().join(format!(
-            "rv1-orch-snapshot-{}",
-            random_label().unwrap()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("rv1-orch-snapshot-{}", random_label().unwrap()));
         private_directory(&root).unwrap();
 
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -2271,14 +2269,9 @@ mod retained_snapshot_tests {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-                .await
-                .unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
-            let (client, accepted) = tokio::join!(
-                TcpStream::connect(address),
-                listener.accept()
-            );
+            let (client, accepted) = tokio::join!(TcpStream::connect(address), listener.accept());
             let budget = Duration::from_secs(5);
             let mut original = Orchestration::from_test_stream(
                 client.unwrap(),
@@ -2321,7 +2314,10 @@ mod retained_snapshot_tests {
             );
 
             let before = fs::read(root.join("driver.jsonl")).unwrap();
-            assert!(snapshot.send("snapshot-must-not-send", json!({})).await.is_err());
+            assert!(snapshot
+                .send("snapshot-must-not-send", json!({}))
+                .await
+                .is_err());
             assert!(snapshot.receive().await.is_err());
             snapshot.sync().unwrap();
             assert_eq!(fs::read(root.join("driver.jsonl")).unwrap(), before);

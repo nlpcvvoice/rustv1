@@ -121,8 +121,7 @@ fn persisted_metric_numerical_mutation_retaining_vectors() {
     let mut mutated = false;
     for line in lines.lines() {
         if !line.trim().is_empty() {
-            let mut val: serde_json::Value =
-                serde_json::from_str(line).expect("parse record json");
+            let mut val: serde_json::Value = serde_json::from_str(line).expect("parse record json");
             if !mutated && val["status"] == "executed" && val["pass"] == true {
                 if let Some(rows) = val["details"]["execution"]["rows"].as_array_mut() {
                     if let Some(r0) = rows.get_mut(0) {
@@ -136,7 +135,10 @@ fn persisted_metric_numerical_mutation_retaining_vectors() {
             mutated_lines.push(serde_json::to_string(&val).expect("serialize record"));
         }
     }
-    assert!(mutated, "failed to inject persisted numerical metric mutation");
+    assert!(
+        mutated,
+        "failed to inject persisted numerical metric mutation"
+    );
     let new_content = mutated_lines.join("\n") + "\n";
     fs::write(&fixture.http_source_records_path, new_content.as_bytes())
         .expect("write mutated records");

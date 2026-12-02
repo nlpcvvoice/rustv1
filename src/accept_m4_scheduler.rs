@@ -999,6 +999,7 @@ pub fn run_coalescing(continuation: Continuation) -> Result<SchedulerContinuatio
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 
@@ -2335,7 +2336,6 @@ impl IndependentArtifactsContinuation {
     }
 }
 
-
 #[cfg(all(test, feature = "scheduler-test-seam"))]
 impl PoisonedLaunchArtifactsContinuation {
     pub fn clone_for_test(&self) -> Self {
@@ -2545,6 +2545,7 @@ pub mod accept_m4_integration_fixture;
 mod accept_m4_integration_tests;
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "scheduler-test-seam"), allow(dead_code))]
 impl SchedulerState {
     /// Offline snapshot; retains this launch's cursor without live authority.
     pub(crate) fn clone_for_test(&self) -> Self {

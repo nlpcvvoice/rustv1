@@ -97,7 +97,6 @@ pub struct Loaded {
 }
 
 #[cfg(any(test, feature = "scheduler-test-seam"))]
-
 impl Loaded {
     pub fn clone_for_test(&self) -> Self {
         Self {
@@ -749,9 +748,7 @@ fn prepass_plan(b: &Bundle) -> Vec<Probe> {
 ///
 /// This exposes data, not permission to replace Required or skip validation.
 #[cfg(all(test, feature = "scheduler-test-seam"))]
-pub(crate) fn prepass_plan_for_test(
-    b: &Bundle,
-) -> Vec<(String, Vec<usize>, usize, &'static str)> {
+pub(crate) fn prepass_plan_for_test(b: &Bundle) -> Vec<(String, Vec<usize>, usize, &'static str)> {
     prepass_plan(b)
         .into_iter()
         .map(|p| {
@@ -1811,10 +1808,7 @@ impl Ledger {
         details: Value,
         echo: bool,
     ) -> Result<()> {
-        ensure!(
-            self.file.is_some(),
-            "offline Ledger snapshot cannot append"
-        );
+        ensure!(self.file.is_some(), "offline Ledger snapshot cannot append");
         ensure!(!self.failed, "ledger is terminal after failure");
         let (expected_phase, expected_id) = self.expected()?;
         ensure!(
@@ -1857,10 +1851,7 @@ impl Ledger {
         source_sha256: &str,
         echo: bool,
     ) -> Result<()> {
-        ensure!(
-            self.file.is_some(),
-            "offline Ledger snapshot cannot import"
-        );
+        ensure!(self.file.is_some(), "offline Ledger snapshot cannot import");
         ensure!(digest_valid(source_sha256), "source digest");
         let (expected_phase, ids) = self
             .required
@@ -1917,10 +1908,7 @@ impl Ledger {
     /// The coordinator must write its manifest LAST, after its final binding,
     /// process-exit and evidence-output checks.
     pub fn finish(&mut self) -> Result<Value> {
-        ensure!(
-            self.file.is_some(),
-            "offline Ledger snapshot cannot finish"
-        );
+        ensure!(self.file.is_some(), "offline Ledger snapshot cannot finish");
         ensure!(
             !self.failed
                 && self.phase == self.required.phases.len()
@@ -2076,10 +2064,7 @@ mod retained_snapshot_tests {
             file: Some(file),
             path: path.clone(),
             required: Required {
-                phases: vec![(
-                    "phase".into(),
-                    vec!["first".into(), "second".into()],
-                )],
+                phases: vec![("phase".into(), vec!["first".into(), "second".into()])],
             },
             phase: 0,
             position: 0,

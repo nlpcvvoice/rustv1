@@ -701,4 +701,3 @@ fn load_candidates(bundle: &mut Bundle) -> Result<()> {
     }
     Ok(())
 }
-
