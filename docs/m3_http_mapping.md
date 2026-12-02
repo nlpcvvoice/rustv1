@@ -1,4 +1,4 @@
-# M3 HTTP mapping (consultation #22)
+# M3 HTTP mapping
 
 HTTP mapping
 

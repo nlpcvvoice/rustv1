@@ -8,7 +8,7 @@ Implementation: this repo, Candle, CPU, FP32 oracle (BF16 weights
 losslessly widened; Candle CPU has no BF16 matmul). BF16 compute on CUDA
 is M2.
 
-Claim (externally reviewed and approved wording):
+Claim:
 
 > M1 passes the frozen token-ID embedding acceptance suite using CPU FP32
 > arithmetic over losslessly widened BF16 checkpoint weights, against
@@ -37,7 +37,7 @@ not guessed.
 | Tokenizer equality (Rust `tokenizers` vs reference, 7 cases: multilingual, whitespace, punctuation, special-token literals) | 7/7 exact |
 | Bidirectionality (stage level: later-token edit changes earlier-token state) | confirmed |
 
-Harness properties (per external review): singleton baselines computed
+Harness properties: singleton baselines computed
 explicitly; batch suites respect serving budgets on both actual and padded
 tokens; every compared row and the reference file validated fail-closed
 before any metric reduction; unknown `config.json` keys fail closed
@@ -70,7 +70,7 @@ cargo run --release --locked --bin parity_run -- <MODEL_DIR> \
 
 ## M2 — Audited CUDA execution and L4 acceptance
 
-**Status: L4 acceptance passed; M2 L4 closure signed off.**  
+**Status: L4 acceptance passed; M2 L4 closure complete.**  
 **B200 final acceptance: pending.**
 
 | Identity | Value |
@@ -203,7 +203,7 @@ cargo build --locked --features cuda --bin accept_m2
 ```
 
 Construct the audit environment value using the complete artifact digest,
-not the abbreviated digest shown in review summaries:
+not abbreviated digests:
 
 ```sh
 AUDIT_PATH=audits/cuda_math/candle-0.9.2_cudarc-0.19.10.v1.json
@@ -271,8 +271,7 @@ this contract (sm_89 PTX-JIT numeric drift, see `m2_ablation_analysis.md`).
 ## M3 preparation — candidate golden export and served-fixture domain
 
 The M3 HTTP acceptance scope is frozen by the 46-entry mapping array
-(`results/golden_export_b200/mappings_v1.json`, delivered verbatim by
-external architecture consultation #30 and mechanically verified on
+(`results/golden_export_b200/mappings_v1.json`, mechanically verified on
 receipt: 46 entries, chunk coverage 0..21 for the reverse and shuffled
 groups, frozen wrapping-u64 permutation byte-for-byte).
 
@@ -299,7 +298,7 @@ billed cost $0).
 
 | Stage | Evidence | Result |
 |---|---|---|
-| Auditor-signed CUDA math source audit v2 | `audits/cuda_math/candle-0.9.2_cudarc-0.19.10.v2.json` (sha256 `c42efd53…`) | status=accepted, signed=true (attributed review sign-off), mechanical=true |
+| CUDA math source audit v2 | `audits/cuda_math/candle-0.9.2_cudarc-0.19.10.v2.json` (sha256 `c42efd53…`) | status=accepted, mechanical=true |
 | Mechanical region-boundary re-verification at integrated HEAD 39c9b31 | `audits/cuda_math/mechanical_reverification_report_final_39c9b31.json` (ALL_PASS 102/102, sha256 `cdfa17f3…`), plus evidence supplement and archive-digest reconciliation | all_pass=true |
 | HTTP acceptance run 1 + destructive policy-drift + supervised restart run 2 | `results/m3/accept_records.txt` (64 case records, 64 pass / 0 fail), `results/m3/executor_manifest_run1.jsonl` (227 records), `results/m3/executor_manifest_run2.jsonl` (7 records), `results/m3/att_run{1,2}.json` | ACCEPT_RC 0, `{"accepted":true,"pass":true}` |
 
@@ -348,16 +347,14 @@ batching work is measured against.
 ## M4 (in progress) — server-side batching integration
 
 Batched executor, bounded FIFO batch scheduler, and server wiring
-authored by the external architect (#32a / #32a-continuation rounds)
-were integrated verbatim at 48a632c; rustfmt/clippy 1.99.1
+integrated at 48a632c; rustfmt/clippy 1.99.1
 compliance applied via the cifix loop; one integration fix at 5b9e1ad
 (`Atomic::fetch_update` -> `try_update` rename; `ExecutionRow::validate`
 gated for CPU-only builds). All gates green: Modal m3verify
 (FMT/CPU_CHECK/CPU_TEST/CUDA_CHECK/CLIPPY) and GitHub CI (6 jobs).
 
-Driver-side components integrated since (all via the same
-external-architect rounds, verbatim + fmt/clippy fixes, every step
-gated by Modal m3verify and GitHub CI):
+Driver-side components integrated since (every step gated by Modal
+m3verify and GitHub CI):
 
 | Component | Commit | Role |
 |---|---|---|
