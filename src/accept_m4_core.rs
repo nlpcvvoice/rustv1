@@ -479,14 +479,15 @@ async fn read_frame(stream: &mut TcpStream) -> Result<Vec<u8>> {
 /// Any failed or timed-out operation makes the connection unusable. This
 /// prevents a cancelled partial frame from being retried as a new message.
 pub struct Orchestration {
-    stream: TcpStream,
+    // None is constructed only by the test-only offline snapshot seam.
+    stream: Option<TcpStream>,
     send_key: hmac::Key,
     receive_key: hmac::Key,
     send_sequence: u64,
     receive_sequence: u64,
     budget: Duration,
     usable: bool,
-    transcript: File,
+    transcript: Option<File>,
 }
 
 impl Orchestration {
@@ -506,14 +507,14 @@ impl Orchestration {
             "invalid test orchestration configuration"
         );
         Ok(Self {
-            stream,
+            stream: Some(stream),
             send_key: hmac::Key::new(hmac::HMAC_SHA256, send_key),
             receive_key: hmac::Key::new(hmac::HMAC_SHA256, receive_key),
             send_sequence: 0,
             receive_sequence: 0,
             budget,
             usable: true,
-            transcript: private_file(transcript)?,
+            transcript: Some(private_file(transcript)?),
         })
     }
 
@@ -533,28 +534,36 @@ impl Orchestration {
         let send_key = decode_key(text(&loaded.policy, "orch_secret_server_to_orchestrator")?)?;
         let receive_key = decode_key(text(&loaded.policy, "orch_secret_orchestrator_to_server")?)?;
         Ok(Self {
-            stream,
+            stream: Some(stream),
             send_key: hmac::Key::new(hmac::HMAC_SHA256, &send_key),
             receive_key: hmac::Key::new(hmac::HMAC_SHA256, &receive_key),
             send_sequence: 0,
             receive_sequence: 0,
             budget,
             usable: true,
-            transcript: private_file(transcript)?,
+            transcript: Some(private_file(transcript)?),
         })
     }
 
     fn record(&mut self, direction: &str, envelope: &Value) -> Result<()> {
+        let transcript = self
+            .transcript
+            .as_mut()
+            .context("offline Orchestration snapshot cannot record frames")?;
         serde_json::to_writer(
-            &mut self.transcript,
+            &mut *transcript,
             &json!({"direction": direction, "envelope": envelope}),
         )?;
-        self.transcript.write_all(b"\n")?;
-        self.transcript.sync_data()?;
+        transcript.write_all(b"\n")?;
+        transcript.sync_data()?;
         Ok(())
     }
 
     pub async fn send(&mut self, kind: &str, fields: Value) -> Result<Value> {
+        ensure!(
+            self.stream.is_some() && self.transcript.is_some(),
+            "offline Orchestration snapshot cannot continue the protocol"
+        );
         ensure!(self.usable, "orchestration connection is terminal");
         ensure!(fields.is_object(), "orchestration fields must be an object");
         self.usable = false;
@@ -570,7 +579,11 @@ impl Orchestration {
         let mut bytes = serde_json::to_vec(&envelope)?;
         ensure!(bytes.len() <= FRAME_LIMIT, "outgoing frame bound");
         bytes.push(b'\n');
-        timeout(self.budget, self.stream.write_all(&bytes))
+        let stream = self
+            .stream
+            .as_mut()
+            .context("missing orchestration transport")?;
+        timeout(self.budget, stream.write_all(&bytes))
             .await
             .context("orchestration send deadline")??;
         self.record("driver_to_orchestrator", &envelope)?;
@@ -590,13 +603,21 @@ impl Orchestration {
             !budget.is_zero() && budget <= Duration::from_secs(660),
             "invalid orchestration receive budget"
         );
+        ensure!(
+            self.stream.is_some() && self.transcript.is_some(),
+            "offline Orchestration snapshot cannot continue the protocol"
+        );
         ensure!(self.usable, "orchestration connection is terminal");
         self.usable = false;
         let next = self
             .receive_sequence
             .checked_add(1)
             .context("receive sequence overflow")?;
-        let bytes = timeout(budget, read_frame(&mut self.stream))
+        let stream = self
+            .stream
+            .as_mut()
+            .context("missing orchestration transport")?;
+        let bytes = timeout(budget, read_frame(stream))
             .await
             .context("orchestration receive deadline")??;
         let envelope: Value = serde_json::from_slice(&bytes)?;
@@ -625,7 +646,11 @@ impl Orchestration {
     }
 
     pub fn sync(&self) -> Result<()> {
-        self.transcript.sync_all()?;
+        // An offline test snapshot owns no writer. This does not flush,
+        // validate, or certify the original continuation's transcript.
+        if let Some(transcript) = &self.transcript {
+            transcript.sync_all()?;
+        }
         Ok(())
     }
 }
@@ -635,6 +660,8 @@ pub struct Control {
     secret: String,
     budget: Duration,
     observation_budget: Duration,
+    #[cfg(test)]
+    offline_snapshot: bool,
 }
 
 impl Control {
@@ -658,6 +685,8 @@ impl Control {
                 &loaded.policy["limits"],
                 "observation_ms",
             )?),
+            #[cfg(test)]
+            offline_snapshot: false,
         })
     }
 
@@ -673,10 +702,17 @@ impl Control {
             secret,
             budget,
             observation_budget,
+            #[cfg(test)]
+            offline_snapshot: false,
         }
     }
 
     pub async fn call(&self, command: &str, challenge: Option<&str>) -> Result<Value> {
+        #[cfg(test)]
+        ensure!(
+            !self.offline_snapshot,
+            "offline Control snapshot cannot issue commands"
+        );
         let budget = if command == "observe" {
             self.observation_budget
         } else {
@@ -810,6 +846,7 @@ impl ProcessIdentity {
     }
 }
 
+#[derive(Clone)]
 pub struct Launch {
     pub instance: String,
     pub pid: u32,
@@ -821,6 +858,24 @@ pub struct Launch {
     pub initial_observation: Value,
     pub startup: Value,
     pub binding_sha256: String,
+}
+
+#[cfg(test)]
+impl Launch {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            instance: self.instance.clone(),
+            pid: self.pid,
+            manifest: self.manifest.clone(),
+            attestation: self.attestation.clone(),
+            start_utc: self.start_utc.clone(),
+            process: self.process.clone(),
+            initial_manifest: self.initial_manifest.clone(),
+            initial_observation: self.initial_observation.clone(),
+            startup: self.startup.clone(),
+            binding_sha256: self.binding_sha256.clone(),
+        }
+    }
 }
 
 fn evidence_path(raw: &str, loaded: &Loaded) -> Result<PathBuf> {
@@ -2112,4 +2167,192 @@ pub(crate) fn reconcile_saved_serving_pairs(
     loaded: &Loaded,
 ) -> Result<Vec<Value>> {
     serving_pairs(records, next, tokens, hashes, loaded)
+}
+
+#[cfg(test)]
+impl Control {
+    /// Retained configuration only. Never grants a second live control client.
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            address: self.address,
+            secret: self.secret.clone(),
+            budget: self.budget,
+            observation_budget: self.observation_budget,
+            offline_snapshot: true,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Orchestration {
+    /// Offline retained-state snapshot, not a protocol fork.
+    ///
+    /// Copy sequence numbers and terminal state exactly. Do not acquire a
+    /// transport, duplicate a descriptor, reset counters, or replay frames.
+    /// The original remains registered with its original runtime.
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            stream: None,
+            send_key: self.send_key.clone(),
+            receive_key: self.receive_key.clone(),
+            send_sequence: self.send_sequence,
+            receive_sequence: self.receive_sequence,
+            budget: self.budget,
+            usable: self.usable,
+            transcript: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl CoreState {
+    /// Offline snapshot for retained-evidence mutation/reconciliation tests.
+    ///
+    /// Paths are retained, not relocated: this does not create an independent
+    /// filesystem fixture. Tests that mutate files need isolated fixture roots.
+    /// No runtime, socket, transcript writer, or ledger writer is copied.
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            loaded: self.loaded.clone_for_test(),
+            ledger: self.ledger.clone_for_test(),
+            orchestration: self.orchestration.clone_for_test(),
+            control: self.control.clone_for_test(),
+            initial_launch: self.initial_launch.clone_for_test(),
+            initial_exit: self.initial_exit.clone(),
+            independent_join: self.independent_join.clone(),
+            out: self.out.clone(),
+            base_url: self.base_url.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod retained_snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn control_snapshot_retains_configuration_but_rejects_commands() {
+        let original = Control::from_parts_for_test(
+            "127.0.0.1:1".parse().unwrap(),
+            "test-secret".repeat(4),
+            Duration::from_millis(31),
+            Duration::from_millis(47),
+        );
+        let snapshot = original.clone_for_test();
+        assert_eq!(snapshot.address, original.address);
+        assert_eq!(snapshot.secret, original.secret);
+        assert_eq!(snapshot.budget, original.budget);
+        assert_eq!(snapshot.observation_budget, original.observation_budget);
+        assert!(snapshot.offline_snapshot);
+        assert!(!original.offline_snapshot);
+
+        // Deliberately no I/O driver: rejection must precede socket creation.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let error = runtime
+            .block_on(snapshot.call("quiesce", None))
+            .unwrap_err();
+        assert!(error.to_string().contains("offline Control snapshot"));
+        assert!(!original.offline_snapshot);
+    }
+
+    #[cfg(feature = "scheduler-test-seam")]
+    #[test]
+    fn orchestration_snapshot_does_not_fork_or_reset_the_protocol() {
+        let root = std::env::temp_dir().join(format!(
+            "rv1-orch-snapshot-{}",
+            random_label().unwrap()
+        ));
+        private_directory(&root).unwrap();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .unwrap();
+            let address = listener.local_addr().unwrap();
+            let (client, accepted) = tokio::join!(
+                TcpStream::connect(address),
+                listener.accept()
+            );
+            let budget = Duration::from_secs(5);
+            let mut original = Orchestration::from_test_stream(
+                client.unwrap(),
+                &[1; 32],
+                &[2; 32],
+                budget,
+                &root.join("driver.jsonl"),
+            )
+            .unwrap();
+            let mut peer = Orchestration::from_test_stream(
+                accepted.unwrap().0,
+                &[2; 32],
+                &[1; 32],
+                budget,
+                &root.join("peer.jsonl"),
+            )
+            .unwrap();
+
+            // Exercise retained, nonzero directional counters, not factory
+            // defaults or values inferred from saved transcript bytes.
+            original.send_sequence = 7;
+            original.receive_sequence = 11;
+            peer.receive_sequence = 7;
+            peer.send_sequence = 11;
+
+            let mut snapshot = original.clone_for_test();
+            assert!(snapshot.stream.is_none());
+            assert!(snapshot.transcript.is_none());
+            assert_eq!(snapshot.send_sequence, 7);
+            assert_eq!(snapshot.receive_sequence, 11);
+            assert_eq!(snapshot.budget, budget);
+            assert_eq!(snapshot.usable, original.usable);
+            assert_eq!(
+                hmac::sign(&snapshot.send_key, b"key-check").as_ref(),
+                hmac::sign(&original.send_key, b"key-check").as_ref()
+            );
+            assert_eq!(
+                hmac::sign(&snapshot.receive_key, b"key-check").as_ref(),
+                hmac::sign(&original.receive_key, b"key-check").as_ref()
+            );
+
+            let before = fs::read(root.join("driver.jsonl")).unwrap();
+            assert!(snapshot.send("snapshot-must-not-send", json!({})).await.is_err());
+            assert!(snapshot.receive().await.is_err());
+            snapshot.sync().unwrap();
+            assert_eq!(fs::read(root.join("driver.jsonl")).unwrap(), before);
+            assert_eq!(snapshot.send_sequence, 7);
+            assert_eq!(snapshot.receive_sequence, 11);
+            assert!(snapshot.usable);
+            assert_eq!(original.send_sequence, 7);
+            assert_eq!(original.receive_sequence, 11);
+            assert!(original.usable);
+
+            // The original, with the same socket and runtime registration,
+            // can still continue the authenticated protocol exactly once.
+            let sent = original.send("driver-probe", json!({})).await.unwrap();
+            assert_eq!(sent["seq"], 7);
+            assert_eq!(peer.receive().await.unwrap(), sent);
+            let reply = peer.send("peer-probe", json!({})).await.unwrap();
+            assert_eq!(reply["seq"], 11);
+            assert_eq!(original.receive().await.unwrap(), reply);
+            assert_eq!(original.send_sequence, 8);
+            assert_eq!(original.receive_sequence, 12);
+
+            // Snapshotting must not revive a terminal connection.
+            original.usable = false;
+            let terminal = original.clone_for_test();
+            assert!(!terminal.usable);
+            assert_eq!(terminal.send_sequence, 8);
+            assert_eq!(terminal.receive_sequence, 12);
+            assert!(terminal.stream.is_none());
+            assert!(terminal.transcript.is_none());
+        });
+        drop(runtime);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -2050,6 +2050,23 @@ pub struct LocalArtifactsContinuation {
 /// marker.
 ///
 /// Subsequent reconciliation must recheck the returned inventory against
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl LocalArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            final_drain: FinalDrainContinuation {
+                runtime: tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("test runtime"),
+                state: self.final_drain.state.clone_for_test(),
+            },
+            local_reconciliation: self.local_reconciliation.clone(),
+        }
+    }
+}
+
 /// the retained ledger commitments before publishing completion.
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_local_artifacts(
@@ -2085,6 +2102,17 @@ pub struct ImportedArtifactsContinuation {
 /// and writes no completion marker.
 ///
 /// This is not complete cross-phase or final-artifact reconciliation.
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl ImportedArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            local_artifacts: self.local_artifacts.clone_for_test(),
+            import_reconciliation: self.import_reconciliation.clone(),
+        }
+    }
+}
+
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_imported_artifacts(
     continuation: LocalArtifactsContinuation,
@@ -2121,6 +2149,17 @@ pub struct InitialLaunchArtifactsContinuation {
 /// external launch and its saved exit history, and checks the HTTP marker.
 ///
 /// Does not append a ledger row or publish a completion marker.
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl InitialLaunchArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            imported_artifacts: self.imported_artifacts.clone_for_test(),
+            initial_launch_reconciliation: self.initial_launch_reconciliation.clone(),
+        }
+    }
+}
+
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_initial_launch_artifacts(
     continuation: ImportedArtifactsContinuation,
@@ -2152,6 +2191,17 @@ pub struct RecoveryLaunchLineageContinuation {
 /// cursor preservation.
 ///
 /// No ledger append, owner join, process observation, or completion marker.
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl RecoveryLaunchLineageContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            initial_artifacts: self.initial_artifacts.clone_for_test(),
+            recovery_lineage_reconciliation: self.recovery_lineage_reconciliation.clone(),
+        }
+    }
+}
+
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_recovery_launch_lineage(
     continuation: InitialLaunchArtifactsContinuation,
@@ -2185,6 +2235,17 @@ pub struct RecoveryHttpArtifactsContinuation {
 /// coverage of the three recovery-related output subtrees.
 ///
 /// Appends no ledger row and publishes no phase/overall completion marker.
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl RecoveryHttpArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            recovery_lineage: self.recovery_lineage.clone_for_test(),
+            recovery_http_reconciliation: self.recovery_http_reconciliation.clone(),
+        }
+    }
+}
+
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_recovery_http_artifacts(
     continuation: RecoveryLaunchLineageContinuation,
@@ -2219,6 +2280,17 @@ pub struct DestructiveOwnersArtifactsContinuation {
 /// reconstructs the complete saved scheduler owner inventory.
 ///
 /// Appends no ledger row and writes no phase or overall completion marker.
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl DestructiveOwnersArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            recovery_http: self.recovery_http.clone_for_test(),
+            destructive_owners_reconciliation: self.destructive_owners_reconciliation.clone(),
+        }
+    }
+}
+
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_destructive_children_and_owners(
     continuation: RecoveryHttpArtifactsContinuation,
@@ -2252,6 +2324,28 @@ pub struct PoisonedLaunchArtifactsContinuation {
 /// restart/exit sidecars, and exact coverage of the five poison subtrees.
 ///
 /// Appends no ledger row and publishes no completion marker.
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl IndependentArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            poisoned_launch: self.poisoned_launch.clone_for_test(),
+            independent_reconciliation: self.independent_reconciliation.clone(),
+        }
+    }
+}
+
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl PoisonedLaunchArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            destructive_owners: self.destructive_owners.clone_for_test(),
+            poisoned_launch_reconciliation: self.poisoned_launch_reconciliation.clone(),
+        }
+    }
+}
+
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_poisoned_launch_artifacts(
     continuation: DestructiveOwnersArtifactsContinuation,
@@ -2316,6 +2410,17 @@ pub struct SchedulerArtifactsContinuation {
 /// and the remaining authenticated transcript positions.
 ///
 /// No ledger append or completion marker.
+
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+impl SchedulerArtifactsContinuation {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            independent_artifacts: self.independent_artifacts.clone_for_test(),
+            scheduler_reconciliation: self.scheduler_reconciliation.clone(),
+        }
+    }
+}
+
 #[cfg(feature = "scheduler-test-seam")]
 pub fn reconcile_scheduler_artifacts(
     continuation: IndependentArtifactsContinuation,
@@ -2403,6 +2508,33 @@ pub(crate) use lifecycle_prefix::restart_prefix::reattestation::exact_recovery::
 pub(crate) use saved_initial::saved_independent::test_independent_artifacts;
 #[cfg(all(test, feature = "scheduler-test-seam"))]
 pub(crate) use saved_initial::saved_scheduler::test_scheduler_artifacts;
+#[cfg(feature = "scheduler-test-seam")]
+impl std::fmt::Debug for ImportedArtifactsContinuation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportedArtifactsContinuation").finish()
+    }
+}
+
+#[cfg(feature = "scheduler-test-seam")]
+impl std::fmt::Debug for RecoveryHttpArtifactsContinuation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecoveryHttpArtifactsContinuation").finish()
+    }
+}
+
+#[cfg(feature = "scheduler-test-seam")]
+impl std::fmt::Debug for IndependentArtifactsContinuation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IndependentArtifactsContinuation").finish()
+    }
+}
+
+#[cfg(feature = "scheduler-test-seam")]
+impl std::fmt::Debug for SchedulerArtifactsContinuation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SchedulerArtifactsContinuation").finish()
+    }
+}
 
 #[cfg(all(test, feature = "scheduler-test-seam"))]
 #[path = "accept_m4_integration_fixture.rs"]
@@ -2411,3 +2543,20 @@ pub mod accept_m4_integration_fixture;
 #[cfg(all(test, feature = "scheduler-test-seam"))]
 #[path = "accept_m4_integration_tests.rs"]
 mod accept_m4_integration_tests;
+
+#[cfg(test)]
+impl SchedulerState {
+    /// Offline snapshot; retains this launch's cursor without live authority.
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            core: self.core.clone_for_test(),
+            launch: self.launch.clone_for_test(),
+            directory: self.directory.clone(),
+            manifest_prefix: self.manifest_prefix.clone(),
+            observation: self.observation.clone(),
+            next_forward: self.next_forward,
+            seen_request_ids: self.seen_request_ids.clone(),
+            coalescing_evidence_sha256: self.coalescing_evidence_sha256.clone(),
+        }
+    }
+}

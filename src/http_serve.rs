@@ -546,6 +546,7 @@ pub trait Backend: 'static {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 pub struct StartupCheck {
     pub tokens: Vec<Vec<u32>>,
     pub embeddings: Vec<Vec<f32>>,

@@ -15,7 +15,7 @@ pub const MAX_PHYSICAL_BATCH: usize = 32;
 pub const MAX_PADDED_TOKENS: usize = 32_768;
 pub const MAX_ATTENTION_CELLS: usize = 33_554_432;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct EngineConfig {
     pub causal: bool,
     pub rope_layout: String,

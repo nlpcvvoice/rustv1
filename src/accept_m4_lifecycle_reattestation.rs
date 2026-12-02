@@ -800,3 +800,16 @@ mod tests;
 
 #[path = "accept_m4_lifecycle_exact_recovery.rs"]
 pub(crate) mod exact_recovery;
+
+#[cfg(test)]
+impl RecoveryReadyState {
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            poison_exit: self.poison_exit.clone_for_test(),
+            replacement: self.replacement.clone_for_test(),
+            reattestation_evidence_sha256: self.reattestation_evidence_sha256.clone(),
+            ledger_prefix: self.ledger_prefix.clone(),
+            orchestration_prefix: self.orchestration_prefix.clone(),
+        }
+    }
+}

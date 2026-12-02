@@ -774,3 +774,21 @@ mod tests;
 
 #[path = "accept_m4_lifecycle_reattestation.rs"]
 pub(crate) mod reattestation;
+
+#[cfg(test)]
+impl PoisonExitState {
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            old: self.old.clone_for_test(),
+            restart_request: self.restart_request.clone(),
+            restart_accepted: self.restart_accepted.clone(),
+            restart_exit: self.restart_exit.clone(),
+            old_absence: self.old_absence.clone(),
+            restore_evidence_sha256: self.restore_evidence_sha256.clone(),
+            restart_evidence_sha256: self.restart_evidence_sha256.clone(),
+            exit_evidence_sha256: self.exit_evidence_sha256.clone(),
+            ledger_prefix: self.ledger_prefix.clone(),
+            orchestration_prefix: self.orchestration_prefix.clone(),
+        }
+    }
+}

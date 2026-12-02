@@ -23,6 +23,20 @@ pub struct Artifact {
     pub sha256: String,
 }
 
+impl serde::Serialize for Artifact {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut s = serializer.serialize_struct("Artifact", 3)?;
+        s.serialize_field("root", &self.root)?;
+        s.serialize_field("path", &self.path)?;
+        s.serialize_field("sha256", &self.sha256)?;
+        s.end()
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
@@ -41,6 +55,23 @@ pub struct Fixture {
     pub golden_sha256: String,
 }
 
+impl serde::Serialize for Fixture {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut s = serializer.serialize_struct("Fixture", 6)?;
+        s.serialize_field("id", &self.id)?;
+        s.serialize_field("text", &self.text)?;
+        s.serialize_field("ids", &self.ids)?;
+        s.serialize_field("ids_sha256", &self.ids_sha256)?;
+        s.serialize_field("golden_row", &self.golden_row)?;
+        s.serialize_field("golden_sha256", &self.golden_sha256)?;
+        s.end()
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shape {
@@ -48,6 +79,20 @@ pub struct Shape {
     pub fixtures: Vec<usize>,
     #[serde(rename = "S")]
     pub s: usize,
+}
+
+impl serde::Serialize for Shape {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut s = serializer.serialize_struct("Shape", 3)?;
+        s.serialize_field("case_id", &self.case_id)?;
+        s.serialize_field("fixtures", &self.fixtures)?;
+        s.serialize_field("S", &self.s)?;
+        s.end()
+    }
 }
 
 #[derive(Deserialize)]
@@ -58,6 +103,31 @@ pub struct Shapes {
     pub cases: Vec<Shape>,
 }
 
+impl Clone for Shapes {
+    fn clone(&self) -> Self {
+        Self {
+            schema: self.schema.clone(),
+            batching: self.batching.clone(),
+            cases: self.cases.clone(),
+        }
+    }
+}
+
+impl serde::Serialize for Shapes {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut s = serializer.serialize_struct("Shapes", 3)?;
+        s.serialize_field("schema", &self.schema)?;
+        s.serialize_field("batching", &self.batching)?;
+        s.serialize_field("cases", &self.cases)?;
+        s.end()
+    }
+}
+
+#[derive(Clone)]
 pub struct Bundle {
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub model_dir: PathBuf,
@@ -631,3 +701,4 @@ fn load_candidates(bundle: &mut Bundle) -> Result<()> {
     }
     Ok(())
 }
+

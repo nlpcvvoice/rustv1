@@ -3,6 +3,24 @@ use super::*;
 const CASE: &str = "final-authenticated-drain-and-exit";
 const FOLLOWING: &str = "final-artifact-and-manifest-reconciliation";
 
+
+#[cfg(test)]
+impl FinalDrainState {
+    /// Offline snapshot; both historical launch cursors remain unchanged.
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            recovery: self.recovery.clone_for_test(),
+            quiesced_observation: self.quiesced_observation.clone(),
+            drain_request: self.drain_request.clone(),
+            authenticated_exit: self.authenticated_exit.clone(),
+            process_absence: self.process_absence.clone(),
+            drain_evidence_sha256: self.drain_evidence_sha256.clone(),
+            ledger_prefix: self.ledger_prefix.clone(),
+            orchestration_prefix: self.orchestration_prefix.clone(),
+        }
+    }
+}
+
 /// Contains credentials indirectly. Do not derive Debug or Serialize.
 pub struct FinalDrainContinuation {
     pub runtime: tokio::runtime::Runtime,

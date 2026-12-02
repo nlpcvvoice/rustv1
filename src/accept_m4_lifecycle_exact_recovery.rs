@@ -852,3 +852,21 @@ mod tests;
 
 #[path = "accept_m4_lifecycle_final_drain.rs"]
 pub(crate) mod final_drain;
+
+#[cfg(test)]
+impl ExactRecoveryState {
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            ready: self.ready.clone_for_test(),
+            manifest_prefix: self.manifest_prefix.clone(),
+            observation: self.observation.clone(),
+            next_forward: self.next_forward,
+            seen_request_ids: self.seen_request_ids.clone(),
+            recovery_evidence_sha256: self.recovery_evidence_sha256.clone(),
+            // Preserve the execution-time Value directly. No JSON round trip.
+            recovery_evidence: self.recovery_evidence.clone(),
+            ledger_prefix: self.ledger_prefix.clone(),
+            orchestration_prefix: self.orchestration_prefix.clone(),
+        }
+    }
+}

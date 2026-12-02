@@ -97,6 +97,28 @@ pub struct Loaded {
 }
 
 #[cfg(any(test, feature = "scheduler-test-seam"))]
+
+impl Loaded {
+    pub fn clone_for_test(&self) -> Self {
+        Self {
+            bytes: self.bytes.clone(),
+            policy: self.policy.clone(),
+            policy_sha256: self.policy_sha256.clone(),
+            policy_path: self.policy_path.clone(),
+            paths: self.paths.clone(),
+            artifacts: self.artifacts.clone(),
+            bundle: self.bundle.clone(),
+            mappings: self.mappings.clone(),
+            prepass_records: self.prepass_records.clone(),
+            required: self.required.clone(),
+            companion_hashes: self.companion_hashes.clone(),
+            input_path: self.input_path.clone(),
+            executable_sha256: self.executable_sha256.clone(),
+        }
+    }
+}
+
+#[cfg(any(test, feature = "scheduler-test-seam"))]
 impl Loaded {
     #[allow(clippy::too_many_arguments)]
     pub fn from_parts_for_test(
@@ -721,6 +743,39 @@ fn prepass_plan(b: &Bundle) -> Vec<Probe> {
         ));
     }
     plan
+}
+
+/// Test-only description of the actual production plan.
+///
+/// This exposes data, not permission to replace Required or skip validation.
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) fn prepass_plan_for_test(
+    b: &Bundle,
+) -> Vec<(String, Vec<usize>, usize, &'static str)> {
+    prepass_plan(b)
+        .into_iter()
+        .map(|p| {
+            let kind = match p.kind {
+                ProbeKind::Independent => "independent",
+                ProbeKind::Batch => "batch",
+                ProbeKind::Padding => "padding",
+                ProbeKind::RepeatSummary => "repeat",
+                ProbeKind::PaddingSummary => "padding-summary",
+                ProbeKind::Reconciliation => "reconciliation",
+            };
+            (p.id, p.indices, p.s, kind)
+        })
+        .collect()
+}
+
+/// Run the unchanged production numerical-evidence consumer on synthetic
+/// artifacts. This is not policy::load and does not demonstrate GPU execution.
+#[cfg(all(test, feature = "scheduler-test-seam"))]
+pub(crate) fn consume_evidence_for_test(
+    evidence_path: &Path,
+    b: &Bundle,
+) -> Result<(Vec<Value>, BTreeMap<PathBuf, String>)> {
+    consume_evidence(evidence_path, b)
 }
 
 fn comparison(v: &Value) -> Result<()> {
@@ -1694,7 +1749,8 @@ impl Loaded {
 /// Append-only, single-writer global ledger. A failed record is terminal.
 /// Required cases are frozen before the first completion is appended.
 pub struct Ledger {
-    file: File,
+    // None is constructed only by the test-only offline snapshot seam.
+    file: Option<File>,
     path: PathBuf,
     required: Required,
     phase: usize,
@@ -1724,7 +1780,7 @@ impl Ledger {
         }
         let file = options.open(&path)?;
         Ok(Self {
-            file,
+            file: Some(file),
             path,
             required: loaded.required.clone(),
             phase: 0,
@@ -1755,6 +1811,10 @@ impl Ledger {
         details: Value,
         echo: bool,
     ) -> Result<()> {
+        ensure!(
+            self.file.is_some(),
+            "offline Ledger snapshot cannot append"
+        );
         ensure!(!self.failed, "ledger is terminal after failure");
         let (expected_phase, expected_id) = self.expected()?;
         ensure!(
@@ -1768,9 +1828,10 @@ impl Ledger {
             "pass": pass,
             "details": details
         });
-        serde_json::to_writer(&mut self.file, &record)?;
-        self.file.write_all(b"\n")?;
-        self.file.sync_data()?;
+        let file = self.file.as_mut().context("missing ledger writer")?;
+        serde_json::to_writer(&mut *file, &record)?;
+        file.write_all(b"\n")?;
+        file.sync_data()?;
         if echo {
             println!("{record}");
         }
@@ -1796,6 +1857,10 @@ impl Ledger {
         source_sha256: &str,
         echo: bool,
     ) -> Result<()> {
+        ensure!(
+            self.file.is_some(),
+            "offline Ledger snapshot cannot import"
+        );
         ensure!(digest_valid(source_sha256), "source digest");
         let (expected_phase, ids) = self
             .required
@@ -1853,13 +1918,20 @@ impl Ledger {
     /// process-exit and evidence-output checks.
     pub fn finish(&mut self) -> Result<Value> {
         ensure!(
+            self.file.is_some(),
+            "offline Ledger snapshot cannot finish"
+        );
+        ensure!(
             !self.failed
                 && self.phase == self.required.phases.len()
                 && self.position == 0
                 && self.count == self.required.count(),
             "global required-case ledger is incomplete"
         );
-        self.file.sync_all()?;
+        self.file
+            .as_ref()
+            .context("missing ledger writer")?
+            .sync_all()?;
         let bytes = bounded(&self.path, RECORD_LIMIT)?;
         let records = jsonl(&bytes)?;
         ensure!(
@@ -1958,5 +2030,120 @@ mod tests {
         assert_eq!(materialization()["fixtures"]["count"], 22);
         assert_eq!(materialization()["mappings"]["count"], 46);
         assert!(materialization().get("instruction").is_none());
+    }
+}
+
+#[cfg(test)]
+impl Ledger {
+    /// Offline retained-state snapshot. The original keeps the sole writer.
+    ///
+    /// Preserve failure and cursor state independently: `failed` is not an
+    /// offline marker, and snapshotting must not alter pending-case semantics.
+    pub(crate) fn clone_for_test(&self) -> Self {
+        Self {
+            file: None,
+            path: self.path.clone(),
+            required: self.required.clone(),
+            phase: self.phase,
+            position: self.position,
+            count: self.count,
+            failed: self.failed,
+            policy_sha256: self.policy_sha256.clone(),
+            skeleton_sha256: self.skeleton_sha256.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod retained_snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn ledger_snapshot_preserves_cursor_without_copying_write_authority() {
+        let root = std::env::temp_dir().join(format!(
+            "rv1-ledger-snapshot-{}",
+            crate::acceptance_core::random_label().unwrap()
+        ));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("accept_records.jsonl");
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+
+        let mut original = Ledger {
+            file: Some(file),
+            path: path.clone(),
+            required: Required {
+                phases: vec![(
+                    "phase".into(),
+                    vec!["first".into(), "second".into()],
+                )],
+            },
+            phase: 0,
+            position: 0,
+            count: 0,
+            failed: false,
+            policy_sha256: "1".repeat(64),
+            skeleton_sha256: "2".repeat(64),
+        };
+        original
+            .append("phase", "first", true, json!({}), false)
+            .unwrap();
+
+        let before = fs::read(&path).unwrap();
+        let pending = original.pending();
+        let mut snapshot = original.clone_for_test();
+        assert!(snapshot.file.is_none());
+        assert_eq!(snapshot.path, original.path);
+        assert_eq!(snapshot.required.as_json(), original.required.as_json());
+        assert_eq!(snapshot.phase, original.phase);
+        assert_eq!(snapshot.position, original.position);
+        assert_eq!(snapshot.count, original.count);
+        assert_eq!(snapshot.failed, original.failed);
+        assert_eq!(snapshot.policy_sha256, original.policy_sha256);
+        assert_eq!(snapshot.skeleton_sha256, original.skeleton_sha256);
+        assert_eq!(snapshot.pending(), pending);
+
+        assert!(snapshot
+            .append("phase", "second", true, json!({}), false)
+            .is_err());
+        assert!(snapshot
+            .import("phase", &[], &"3".repeat(64), false)
+            .is_err());
+        assert!(snapshot.finish().is_err());
+        assert_eq!(snapshot.pending(), pending);
+        assert_eq!(snapshot.count, 1);
+        assert!(!snapshot.failed);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(original.pending(), pending);
+
+        // Only the original advances and completes the actual ledger.
+        original
+            .append("phase", "second", true, json!({}), false)
+            .unwrap();
+        assert!(original.finish().is_ok());
+        assert!(original.pending().is_empty());
+        assert_eq!(snapshot.pending(), pending);
+
+        // Even a complete snapshot must not produce a finish proof.
+        let completed_bytes = fs::read(&path).unwrap();
+        let mut complete_snapshot = original.clone_for_test();
+        assert!(complete_snapshot.pending().is_empty());
+        assert!(complete_snapshot.finish().is_err());
+        assert_eq!(fs::read(&path).unwrap(), completed_bytes);
+
+        // Terminal state is copied as data, never repurposed as an offline flag.
+        original.failed = true;
+        let terminal = original.clone_for_test();
+        assert!(terminal.failed);
+        assert_eq!(terminal.phase, original.phase);
+        assert_eq!(terminal.position, original.position);
+        assert_eq!(terminal.count, original.count);
+        assert!(terminal.file.is_none());
+
+        drop(original);
+        fs::remove_dir_all(root).unwrap();
     }
 }
