@@ -371,3 +371,53 @@ scheduler families 54-58, lifecycle phase, the final dispatcher, and
 an audit v3 renewal covering the batch regions and the seam —
 `serve_m3` rejects an audit artifact identical to the B1 base, and
 audit v2 explicitly covers physical B=1 only.
+
+## M4-bench — measured true-batch performance (B200, 2026-12-04)
+
+Bench-only measurement of the batched executor path (`serve_m3` with the
+`m4-http-batched-F-v1` contract, FIFO opportunistic scheduler, physical
+batch <= 32 in one forward). Inputs are a bench-synthesized policy
+satisfying every startup gate plus the retained audit v3 artifact; this
+is a performance measurement, not an acceptance run. Client methodology
+matches M3-bench above (closed-loop, 60 s per level, one connection per
+request, same host); the multi-input sweep sends N sequences in a single
+request. Zero errors at every level.
+
+Multi-input request (256-token sequences, one forward per request):
+
+| Batch | M3 serial tok/s | M4 batched tok/s | Delta | M3 ms/req | M4 ms/req |
+|---:|---:|---:|---:|---:|---:|
+| 2 | ~20.3k | 21,936 | +8% | - | 23.3 |
+| 4 | 21,300 | 32,522 | +52% | 48 | 31.5 |
+| 8 | 21,500 | 36,682 | +70% | 94 | 55.8 |
+
+Closed-loop single-input, 60 s per level (cross-request coalescing):
+
+| Tier / C | M3 tok/s | M4 tok/s | M3 p50 ms | M4 p50 ms | M4 p90 ms | M4 p99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed22 C=1 | 13.0k | 12.2k | 12.5 | 13.1 | 43.0 | 44.8 |
+| mixed22 C=2 | 14.3k | 15.5k | 22.8 | 19.8 | 50.3 | 77.6 |
+| mixed22 C=4 | 14.9k | 15.5k | 45.3 | 42.8 | 98.9 | 105.4 |
+| mixed22 C=8 | 14.9k | 15.6k | 113.0 | 107.0 | 145.1 | 148.2 |
+| mixed22 C=16 | 15.0k | 15.3k | 230.1 | 224.2 | 254.2 | 256.5 |
+| mixed22 C=32 | 14.7k | 15.5k | 473.7 | 442.5 | 478.0 | 500.2 |
+| ISL-1024 C=1 | 24.7k | 23.7k | 41.1 | 43.1 | 44.2 | 44.8 |
+| ISL-1024 C=2 | 26.4k | 26.6k | 77.2 | 77.0 | 77.6 | 77.9 |
+| ISL-1024 C=4 | 26.4k | 26.6k | 155.1 | 154.3 | 155.0 | 155.5 |
+| ISL-1024 C=8 | 26.5k | 26.7k | 309.6 | 308.1 | 309.6 | 310.6 |
+| ISL-1024 C=16 | 26.6k | 26.8k | 620.7 | 618.2 | 620.1 | 621.9 |
+| ISL-1024 C=32 | 27.0k | 27.1k | 1233.2 | 1233.8 | 1238.5 | 1240.5 |
+
+Reading:
+
+- True parallel batching is confirmed on the multi-input path: one
+  forward amortizes the per-forward weight read (~2 GB BF16), giving
+  +52% (b=4) and +70% (b=8) throughput with 34-41% lower per-request
+  latency versus the same batches executed serially.
+- Cross-request coalescing did not engage under closed-loop traffic:
+  arrival rate matches service rate, the queue is usually empty, and
+  the 1 ms assembly wait cannot accumulate a batch. The concurrency
+  ceiling therefore remains the B=1 value (~27k tok/s at ISL-1024).
+- Open follow-ups (not run): raising the assembly wait
+  (`wait_us` 1 ms -> 10-50 ms) and a b=16/32 multi-input sweep to
+  locate the compute-bound optimum.
